@@ -8,7 +8,7 @@ Legwise is a Claude Code plugin that packages `road-trip-planner`, a Claude skil
 
 See [`examples/report-phone.md`](examples/report-phone.md) for a finished report, and [`evaluation/REPORT.md`](evaluation/REPORT.md) for how it compares with other travel skills.
 
-Listed in the [Build with Claude](https://www.buildwithclaude.com) plugin marketplace, and in Chat2AnyLLM's [awesome-repo-configs](https://github.com/Chat2AnyLLM/awesome-repo-configs), which feeds its awesome-claude-plugins and awesome-claude-skills catalogs.
+Listed in the [Build with Claude](https://www.buildwithclaude.com) plugin marketplace, and in Chat2AnyLLM's [awesome-repo-configs](https://github.com/Chat2AnyLLM/awesome-repo-configs), which feeds its awesome-claude-plugins and awesome-claude-skills catalogs. The skill is also in karanb192's [awesome-claude-skills](https://github.com/karanb192/awesome-claude-skills) list.
 
 ## What it does
 
