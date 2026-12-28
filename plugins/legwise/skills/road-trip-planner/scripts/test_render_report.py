@@ -72,6 +72,18 @@ class Report(unittest.TestCase):
         md = rr.to_markdown(blocks(clean_plan()))
         self.assertIn("10:01", md)  # 08:00 + 110 min + 10 % buffer = 121 min
 
+    def test_sunset_comes_from_checker(self):
+        plan = clean_plan()
+        plan["days"][0]["stops"].append({"place": "c", "kind": "overnight", "leg": {
+            "km": 0, "drive_min": 600, "source": "x"}})  # a night ferry into another time zone
+        there = rr.sunset_at(plan, "c", date(2026, 11, 10))
+        checked = vt.Checker(plan, TODAY).run()["days"][0]["sunset"]
+        self.assertNotEqual(checked, there)
+        for depart, sunset in (("08:00", checked), (None, there)):  # not timed: at the last stop
+            plan["days"][0]["depart"] = depart
+            self.assertIn(f" · Sunset {sunset} · Overnight Seaview Motel",
+                          rr.to_markdown(blocks(plan, sections=["days"])))
+
     def test_open_bookings_listed_by_book_by(self):
         plan = clean_plan()
         plan["bookings"] = [{"id": "x", "what": "Late", "date": "2026-11-10",
@@ -186,12 +198,14 @@ class Report(unittest.TestCase):
                 self.assertGreater(os.path.getsize(out), 300)
 
 
-def run_cli(plan, *args, out="r.md"):
-    """Run the script on a plan, or on the raw text of one. Returns (result, report)."""
+def run_cli(plan, *args, out="r.md", beside=()):
+    """Run the script on a plan, or on the raw text of one. Returns (result, report).
+    beside holds (name, plan) of other files in the same folder."""
     with tempfile.TemporaryDirectory() as tmp:
         path, out = os.path.join(tmp, "p.json"), os.path.join(tmp, out)
-        with open(path, "w", encoding="utf-8") as h:
-            h.write(plan if isinstance(plan, str) else json.dumps(plan))
+        for name, data in (("p.json", plan), *beside):
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as h:
+                h.write(data if isinstance(data, str) else json.dumps(data))
         done = subprocess.run([sys.executable, os.path.join(HERE, "render_report.py"), path,
                                "--out", out, "--today", "2026-11-04", *args],
                               capture_output=True, encoding="utf-8")
@@ -268,6 +282,18 @@ class Languages(unittest.TestCase):
         done, text = run_cli(plan)
         self.assertNotIn("WARN: no built-in labels", done.stderr)
         self.assertIn("Jour après jour", text)
+
+    def test_labels_of_every_finding_can_be_translated(self):
+        labels = self.labels()
+        for check in ("closed_road", "off_road", "ferry", "roads", "tz", "backup", "sleeps",
+                      "claimed_drive_min"):
+            self.assertIn(check, labels["checks"])
+            self.assertIn(f"checks.{check}", rr.texts(clean_plan(), "fr")[2])
+        self.assertEqual(labels["checks"]["leg_speed"], "Slow road, allow extra time")
+        plan = tour(leg={"km": 0, "drive_min": 45, "mode": "ferry", "source": "x"})
+        plan["report"] = {"labels": {"ferry": "Traversée"}}
+        self.assertIn("B · Traversée 45 min", rr.to_markdown(blocks(plan, lang="fr"), "phone"))
+        self.assertIn("walk", rr.texts(plan, "fr")[2])
 
     def test_word_count_for_unspaced_scripts(self):
         self.assertEqual(rr.word_count("Don't stop here"), 3)
@@ -458,7 +484,7 @@ class Honest(unittest.TestCase):
         plan = clean_plan()
         plan["facts"] = []
         md = rr.to_markdown(blocks(plan, sections=["bookings", "hotels", "sources"]))
-        self.assertIn("No bookings recorded in this plan.", md)
+        self.assertIn("No bookings to show.", md)
         self.assertIn("No sources recorded.", md)
         self.assertNotIn("Nothing open.", md)
 
@@ -481,6 +507,92 @@ class Honest(unittest.TestCase):
                             {"what": "Museum entry", "status": "booked"}]
         self.assertIn("- Booking status: Kayak tour\n",
                       rr.to_markdown(blocks(plan, sections=["issues"])))
+
+    def test_figures_of_the_source_are_shown_beside_the_routed_ones(self):
+        plan = clean_plan()
+        plan["days"][0].update(claimed_km=200, claimed_drive_min=80)
+        plan["days"][0]["stops"][1]["leg"]["via"] = ["A1 (100 km)", "D2 (40 km)"]
+        plan["days"][1].update(claimed_km=100)
+        for options in ({}, {"detail": "brief"}, {"sections": ["days"]}):
+            md = rr.to_markdown(blocks(plan, **options))
+            self.assertIn("- Distance differs from source: Day 1 · Tue 10 Nov (200 → 150 km, maybe "
+                          "by another road: A1, D2); Day 2 · Wed 11 Nov (100 → 160 km)\n", md)
+            self.assertIn("- Driving time differs from source: Day 1 · Tue 10 Nov "
+                          "(1 h 20 → 1 h 50)\n", md)
+
+    def test_backup_plan_is_called_checked_only_if_it_passes(self):
+        plan = calm_plan()
+        plan["contingencies"] = [
+            {"risk": "Snow", "plan": "go round", "plan_file": "good.json"},
+            {"risk": "Flood", "plan_file": "bad.json", "decide_by": "2026-11-01"},
+            {"risk": "Fire", "plan_file": "none.json"}, {"risk": "Rain", "plan": "museums"}]
+        good, bad = calm_plan(), tour(refuel=False)
+        for detail in ("full", "brief"):
+            done, text = run_cli(plan, "--detail", detail,
+                                 beside=(("good.json", good), ("bad.json", bad)))
+            self.assertIn("- Snow: go round · good.json: checked, passes every check\n"
+                          "- Flood (decide by 2026-11-01): the date to decide by, 2026-11-01, has "
+                          "passed · backup plan bad.json fails: ", text)
+            self.assertIn("\n- Fire: backup plan none.json can't be read\n- Rain: museums\n", text)
+            self.assertNotIn("Backup plan:", text)  # already in the list above
+            self.assertNotIn("Backup plan (", text)
+        _, text = run_cli(plan, "--sections", "days",
+                          beside=(("good.json", good), ("bad.json", bad)))
+        self.assertIn("- Backup plan (3)\n", text)
+
+    def test_backup_plan_over_a_daily_limit_has_units(self):
+        plan, backup = calm_plan(), clean_plan()
+        backup["hard_constraints"].append({"id": "h", "nl": "At most 1.5 h", "params": {
+            "minutes": 90}, "type": "max_daily_drive_min"})
+        plan["contingencies"] = [{"risk": "Snow", "plan_file": "b.json"}]
+        _, text = run_cli(plan, beside=(("b.json", backup),))
+        self.assertIn("- Snow: backup plan b.json fails: At most 1.5 h: limit 1 h 30: "
+                      "D1: 1 h 50, D2: 1 h 55", text)
+        self.assertNotIn("D1 110", text)
+
+    def test_findings_about_the_trip_say_what_they_are_about(self):
+        plan = calm_plan()
+        plan["days"][0]["stops"][1]["leg"].update(
+            via=["D1 (99 km)"], ferry_min=20, ferry="Sealink", off_road_km=2.5)
+        plan["trip"] = {"travellers": 3}
+        plan["days"][0]["stay"]["sleeps"] = 2
+        plan["places"]["c"]["lon"] = 13.6
+        md = rr.to_markdown(blocks(plan))
+        for line in ("Map point and time zone don't match: C",
+                     "Room too small for the party: Day 1 · Tue 10 Nov B",
+                     "Map point away from the road: Day 1 · Tue 10 Nov B",
+                     "Ferry on the route: the route takes Sealink (Day 1 · Tue 10 Nov, 20 min): "
+                     "check sailing times and booking",
+                     "Roads not checked: no road check recorded for these dates: look for seasonal "
+                     "closures, roadworks and gravel on D1"):
+            self.assertIn(f"- {line}\n", md)
+        plan["days"][0]["stops"][1]["leg"]["closed"] = "D2 bridge out, road office"
+        self.assertIn("- Closed road (Day 1 · Tue 10 Nov B): this road is closed: D2 bridge out, "
+                      "road office\n", rr.to_markdown(blocks(plan, sections=["days"])))
+
+    def test_no_commands_or_field_names_for_the_traveller(self):
+        plan = clean_plan()
+        plan["hard_constraints"].append({"id": "f", "nl": "No ferries", "type": "avoid_tag",
+                                         "params": {"tag": "ferry"}})
+        plan["bookings"] = [{"what": "Flight", "place": "c", "date": "2026-11-11",
+                             "time": "09:30", "status": "booked"}]
+        md = rr.to_markdown(blocks(plan))
+        self.assertIn("[to confirm] No ferries (2 drive(s) don't say if a ferry is part of them)\n",
+                      md)
+        self.assertIn("it is at 09:30, but the plan allows arriving until 10:00\n", md)
+
+    def test_days_that_are_over_were_not_checked(self):
+        for args, line in ((("--today", "2026-11-11"), "Day 1 is over and was not checked."),
+                           ((), None)):
+            _, text = run_cli(calm_plan(), "--sections", "days", *args)
+            self.assertRegex(text.split("## Day")[0], rf"^Checked [^\n]+\n\n{line or ''}")
+            self.assertEqual("not checked" in text, bool(line))
+        plan = calm_plan()
+        plan["days"].insert(1, {"date": "2026-11-11", "depart": "09:00", "stops": [
+            {"place": "b", "kind": "start"}], "stay": plan["days"][0]["stay"]})
+        plan["days"][2]["date"] = "2026-11-12"
+        self.assertIn("\n\nDays 1–2 are over and were not checked.\n",
+                      run_cli(plan, "--today", "2026-11-12")[1])
 
     def test_check_date_shown(self):
         for sections in (rr.SECTIONS, ["days"]):
@@ -511,6 +623,113 @@ class Driver(unittest.TestCase):
         self.assertIn("**10:01–11:00** B · Drive here 150 km 1 h 50 · refuel here · "
                       "be there by 10:05 · starts 10:15", md)
         self.assertIn("Overnight Seaview Motel · check-in until 21:00", md)
+
+    def test_check_in_for_a_sailing_is_not_its_start(self):
+        plan = tour(kind="pass", dwell_min=60, hours=["13:00", "14:00"], be_by="13:00",
+                    short="Ferry sails 14:00")
+        md = rr.to_markdown(blocks(plan, sections=["days"]), "phone")
+        self.assertIn("**10:01–14:00** B · Drive here 150 km 1 h 50 · refuel here · "
+                      "be there by 13:00 · Ferry sails 14:00\n", md)
+
+    def test_how_a_leg_is_travelled(self):
+        leg = {"km": 0, "drive_min": 45, "source": "x"}
+        for change, text in (
+                ({}, "Ferry 45 min"), ({"mode": "ferry", "km": 12}, "Ferry 12 km 45 min"),
+                ({"mode": "walk", "km": 1.44}, "Walk 1.4 km 45 min"),
+                ({"mode": "ride"}, "Ride 45 min"),
+                ({"km": 30, "ferry_min": 20}, "Drive here 30 km 45 min incl. ferry 20 min"),
+                ({"km": 30, "ferry_min": 0}, "Drive here 30 km 45 min")):
+            bl = blocks(tour(leg={**leg, **change}), sections=["days"])
+            self.assertIn(f" B · {text} · refuel here\n", rr.to_markdown(bl, "phone"))
+            self.assertIn(f"| {text.replace('Drive here ', '')} |", rr.to_markdown(bl))
+
+    def test_roads_are_shown_in_full_detail(self):
+        plan = tour(note="Park behind.", leg={"km": 150, "drive_min": 110, "source": "x",
+                                              "via": ["A1 (100 km)", "B2 (40 km)"]})
+        self.assertIn("refuel here · via A1 (100 km), B2 (40 km) · Park behind.",
+                      rr.to_markdown(blocks(plan)))
+        self.assertNotIn("via", rr.to_markdown(blocks(plan, detail="brief", sections=["days"])))
+
+    def test_check_in_check_out_beds_and_money_of_a_stay(self):
+        plan = clean_plan()
+        stay = plan["days"][0]["stay"]
+        stay.update(check_in_from="15:00", check_out_by="10:00", sleeps=2, paid=True, ref="R1",
+                    currency="GBP", cost=1189.5, due_on_arrival=48.9, cancel="no refund")
+        terms = "check-out by 10:00 · sleeps 2 · due on arrival: GBP 48.90 · "
+        self.assertIn("| GBP 1,189.50 | booked · paid | check-in from 15:00 · check-in until 21:00 "
+                      f"· {terms}R1 · no refund |",
+                      rr.to_markdown(blocks(plan, sections=["hotels"])))
+        self.assertIn("Overnight Seaview Motel · check-in from 15:00 · check-in until 21:00\n",
+                      rr.to_markdown(blocks(plan, sections=["days"])))
+        row = f"| booked · paid | R1 | Cost GBP 1,189.50 · {terms}no refund |"
+        for bookings in ([], [{"what": "Seaview Motel", "place": "b", "date": "2026-11-10",
+                               "status": "booked"}]):
+            plan["bookings"] = bookings
+            md = rr.to_markdown(blocks(plan, sections=["bookings"]))
+            self.assertEqual((md.count(row), md.count("Seaview Motel")), (1, 1))
+        stay["due_on_arrival"] = "12 euros in cash"
+        self.assertIn("due on arrival: 12 euros in cash · R1", rr.to_markdown(blocks(plan)))
+
+    def test_a_number_as_ref_and_text_as_sleeps_are_printed(self):
+        plan = clean_plan()
+        plan["days"][0]["stay"]["ref"] = 12345678
+        plan["bookings"] = [{"what": "Cabin", "place": "b", "date": "2026-11-10",
+                             "status": "booked", "ref": 87654321, "sleeps": "2 adults"}]
+        md = rr.to_markdown(blocks(plan))
+        self.assertIn("| check-in until 21:00 · 12345678 |", md)
+        self.assertIn("| booked | 87654321 | sleeps 2 adults |", md)
+
+    def test_time_and_price_of_a_booking(self):
+        plan = clean_plan()
+        car = {"what": "Rental car", "place": "a", "date": "2026-11-10", "time": "08:00",
+               "status": "booked", "cost": 212.4, "currency": "GBP", "paid": True}
+        plan["bookings"] = [car, {**car, "what": "Pass", "cost": 0, "paid": False}]
+        md = rr.to_markdown(blocks(plan))
+        self.assertIn("| Rental car | 2026-11-10 08:00 | booked · paid |  | Cost GBP 212.40 |", md)
+        self.assertIn("| Pass | 2026-11-10 08:00 | booked · pay on arrival |  |  |", md)
+
+    def test_from_leaves_out_what_is_over(self):
+        plan = clean_plan()
+        plan["trip"] = {"name": "Coast"}
+        plan["bookings"] = [{"what": what, "date": date, "status": "walk_up"} for what, date in (
+            ("Boat trip", "2026-11-10"), ("Museum", "2026-11-11"), ("Road pass", None))]
+        plan["contingencies"] = [{"risk": "Snow", "decide_by": "2026-11-10"},
+                                 {"risk": "Fire", "decide_by": "2026-11-11"},
+                                 {"risk": "Rain", "decide_by": "the evening before"}]
+        done, text = run_cli(plan, "--from", "2026-11-11")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(text, r"^# Coast\n\n2026-11-10 → 2026-11-11 · 2 days · Total 310 km .*\n\n"
+                               r"Checked .*\n\nThis report leaves out day 1\.\n")
+        self.assertIn("### Day 2 · Wed 11 Nov", text)
+        for shown in ("- **Day 2 · Wed 11 Nov** B → C", "Museum", "Road pass", "Fire", "Rain"):
+            self.assertIn(shown, text)
+        for gone in ("### Day 1", "- **Day 1", "Boat trip", "Snow", "## Hotels", "Seaview Motel"):
+            self.assertNotIn(gone, text)
+        del plan["bookings"][1:]
+        text = run_cli(plan, "--from", "2026-11-11")[1]
+        self.assertIn("## Bookings and tickets\n\nNo bookings to show.\n", text)
+        self.assertNotIn("recorded in this plan", text)
+        self.assertNotIn("Seaview", run_cli(plan, "--from", "2026-11-11", "--sections",
+                                            "bookings")[1])
+        self.assertIn("### Day 1", run_cli(plan, "--from", "2026-11-10")[1])
+
+    def test_backup_plan_that_from_leaves_out_is_not_counted(self):
+        plan = calm_plan()
+        plan["contingencies"] = [{"risk": "Snow", "plan_file": "none.json",
+                                  "decide_by": "2026-11-10"}]
+        for start, lines in (("2026-11-10", 1), ("2026-11-11", 0)):
+            _, text = run_cli(plan, "--from", start, "--sections", "issues", "--detail", "brief")
+            self.assertEqual(text.count("none.json"), lines)
+
+    def test_from_keeps_what_must_be_fixed_and_the_clocks(self):
+        plan = tour(refuel=False, be_by="09:00")
+        for place in plan["places"].values():
+            place["tz"] = "Australia/Adelaide"
+        for day, text in zip(plan["days"], ("2026-10-03", "2026-10-04")):
+            day["date"] = text
+        _, text = run_cli(plan, "--from", "2026-10-04", "--today", "2026-10-01")
+        self.assertIn("- Arrive-by time (Day 1 · Sat 3 Oct B): ", text)
+        self.assertIn("- **08:00 depart** B · clocks go forward 1 h 00\n", text)
 
     def test_hotel_facts(self):
         plan = clean_plan()
@@ -549,13 +768,37 @@ class Driver(unittest.TestCase):
             self.assertEqual(md.count("| 2026-11-08 | Seaview Motel | 2026-11-10 | not booked |"),
                              rooms, what)
 
+    def test_price_of_several_nights_is_not_followed_by_the_price_of_one(self):
+        plan = clean_plan()
+        plan["days"][0]["stay"].update(cost=150, currency="GBP", ref="R1")
+        plan["days"][1]["stay"] = plan["days"][0]["stay"]
+        row = {"place": "b", "date": "2026-11-10", "status": "booked", "currency": "GBP"}
+        two = {**row, "what": "Seaview Motel, 2 nights", "cost": 300}
+        one = {**row, "what": "Seaview Motel", "cost": 140}
+        for bookings, costs in (
+                ([two], ["Cost GBP 300", ""]), ([], ["Cost GBP 150"] * 2),
+                ([one, {**one, "date": "2026-11-11", "cost": 160}],
+                 ["Cost GBP 140", "Cost GBP 160"])):
+            plan["bookings"] = bookings
+            rows = blocks(plan, sections=["bookings"])[-1][2]
+            self.assertEqual([r[2:] for r in rows], [
+                [day, "booked", "R1", cost]
+                for day, cost in zip(("2026-11-10", "2026-11-11"), costs)])
+
     def test_night_or_place_without_a_name(self):
         plan = clean_plan()
-        plan["days"][0]["stay"]["name"] = plan["places"]["b"]["name"] = None
-        md = rr.to_markdown(blocks(plan))
-        self.assertIn("| A → b |", md)
-        self.assertIn(" · Overnight — · ", md)
-        self.assertRegex(md, r"Day 1 [^\n]* \| — \|\n")
+        stay = plan["days"][0]["stay"]
+        stay["name"] = None
+        for place, town in (("b", "B"), (None, "—")):
+            stay["place"] = place
+            md = rr.to_markdown(blocks(plan))
+            self.assertIn(f" · Overnight {town} · ", md)
+            self.assertRegex(md, rf"Day 1 [^\n]* \| {town} \|\n")
+            self.assertIn(f"| 2026-11-10 | {town} | — |", md)
+            self.assertIn(f"|  | {town} | 2026-11-10 | booked |",
+                          rr.to_markdown(blocks(plan, sections=["bookings"])))
+        plan["places"]["b"]["name"] = None
+        self.assertIn("| A → b |", rr.to_markdown(blocks(plan)))
 
     def test_clock_changes_and_buffer_explained(self):
         md = rr.to_markdown(blocks(clean_plan(), sections=["days"]))
@@ -627,6 +870,7 @@ class Formats(unittest.TestCase):
         text = rr.to_html(blocks(clean_plan(), sections=["days"]), "t")
         self.assertIn(".n{white-space:pre}", text)
         self.assertIn("<td class=n>10:01</td><td>B</td><td class=n>150 km\n1 h 50</td><td>", text)
+        self.assertIn("<td class=w>check-in until", rr.to_html(blocks(clean_plan()), "t"))
 
     def test_html_has_the_verdict_and_what_must_be_fixed(self):
         _, text = run_cli(tour(refuel=False), out="r.html")
@@ -648,6 +892,9 @@ class Formats(unittest.TestCase):
 
     def test_word_count_skips_links(self):
         self.assertEqual(rr.word_count("See https://example.org/a-b-c/d.html now"), 2)
+
+    def test_word_count_skips_the_roads_the_report_adds(self):
+        self.assertEqual(rr.word_count("via A82 (117 km), Tioga Road (6 km) · Walk (20 min)"), 3)
 
     def test_total_budget_grows_with_the_trip(self):
         plan = tour(short="word " * 130)
@@ -711,11 +958,19 @@ class Errors(unittest.TestCase):
         self.assert_not_written("{broken", says="INVALID PLAN: cannot read")
         self.assert_not_written(tour(leg={"km": "70", "drive_min": 60}), says="km must be a number")
         self.assert_not_written(clean_plan(), "--today", "soon", says="expected YYYY-MM-DD")
+        for start in ("soon", "2026-11-12"):
+            self.assert_not_written(clean_plan(), "--from", start,
+                                    says="INVALID PLAN: --from: expected a date up to 2026-11-11")
         self.assert_not_written(clean_plan(), out="missing/r.md", says="missing/r.md")
         for label, value in (("day_head", "Tag {nr}"), ("months", ["Jan"]), ("tips", 3)):
             plan = clean_plan()
             plan["report"] = {"labels": {label: value}}
             self.assert_not_written(plan, says=f"report.labels.{label}")
+
+    def test_out_never_replaces_the_plan(self):
+        done, text = run_cli(clean_plan(), "--format", "md", out="p.json")
+        self.assertEqual((done.returncode, json.loads(text)), (3, clean_plan()))
+        self.assertIn("p.json is the plan itself: choose a new file name", done.stderr)
 
     def test_wrong_type_in_a_report_field_is_named(self):
         for block, change, path in [

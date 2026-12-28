@@ -4,6 +4,7 @@
     render_report.py trip.json --out trip.pdf
     render_report.py trip.json --out trip.md --lang en --detail brief
     render_report.py trip.json --out trip.html --sections overview,days,bookings
+    render_report.py trip.json --out trip.md --from 2026-12-26
 
 Sections, always in this order: overview, days, bookings, hotels, issues, prep,
 sources. Times, distances and sunset come from verify_trip.py, so the report cannot
@@ -13,7 +14,11 @@ tips, the checklist) comes from the plan file. Defaults come from the plan's
 needs reportlab).
 
 Whatever the options, the verdict and everything that must be fixed come first, and
-safety warnings, drives without a distance and changed limits are always shown.
+safety warnings, drives without a distance, figures that differ from an imported itinerary
+and changed limits are always shown.
+
+`--from` is for a trip under way: it leaves out the days, nights, bookings and backup plans
+with an earlier date, and says which days are missing.
 
 `--lang` takes any language code. Labels are built in for English; for another
 language, put translations of the labels from `--print-labels` in the plan's
@@ -47,14 +52,18 @@ TEXT = {
         "day_head": "Day {i} · {wd} {day} {mon}", "n_days": "{n} days", "n_days_1": "{n} day",
         "date": "Date", "route": "Route", "km": "km", "drive": "Driving",
         "sunset": "Sunset", "stay": "Overnight", "time": "Time", "place": "Place",
-        "leg": "Drive here", "notes": "Notes", "depart": "depart", "item": "Item",
+        "leg": "Drive here", "ferry": "Ferry", "walk": "Walk", "ride": "Ride",
+        "incl_ferry": "incl. ferry {time}", "via": "via {roads}",
+        "notes": "Notes", "depart": "depart", "item": "Item",
         "status": "Status", "ref": "Ref", "book_by": "Book by", "terms": "Terms / notes",
         "hotel": "Hotel", "brand": "Brand", "room": "Room", "cost": "Cost",
         "tips": "Tips", "met_count": "Requirements: {met} met, {unknown} to confirm, {failed} not met", "checklist": "Checklist", "packing": "Packing",
         "requirements": "Your requirements", "met": "met", "not_met": "NOT met",
         "to_confirm": "to confirm", "must_fix": "Must fix", "confirm": "To confirm",
-        "note": "Worth knowing", "plans": "Backup plans", "decide_by": "decide by", "none": "Nothing open.", "not_ready": "Not prepared yet.",
-        "no_bookings": "No bookings recorded in this plan.", "no_sources": "No sources recorded.",
+        "note": "Worth knowing", "plans": "Backup plans", "decide_by": "decide by",
+        "backup_ok": "{file}: checked, passes every check",
+        "none": "Nothing open.", "not_ready": "Not prepared yet.",
+        "no_bookings": "No bookings to show.", "no_sources": "No sources recorded.",
         "travellers": "travellers", "total": "Total", "longest": "longest day",
         "verdict_fail": "{n} item(s) must be fixed before this plan works.",
         "verdict_unrouted": "{n} drives have no distance, so times, sunset and fuel were not "
@@ -70,11 +79,18 @@ TEXT = {
         "verdict_warn": "Every check passes, with {n} things worth knowing.",
         "verdict_warn_1": "Every check passes, with {n} thing worth knowing.",
         "verdict_pass": "Every check passes.", "checked_on": "Checked {date}",
+        "days_done": "Days 1–{n} are over and were not checked.",
+        "days_done_1": "Day 1 is over and was not checked.",
+        "left_out": "This report leaves out days 1–{n}.",
+        "left_out_1": "This report leaves out day 1.",
         "changed_limits": "Checked with changed limits: {rules}",
+        "other_road": "maybe by another road",
         "times_note": "Times are local and include a {pct}% margin on driving.",
         "clocks_forward": "clocks go forward {time}", "clocks_back": "clocks go back {time}",
         "refuel": "refuel here", "be_by": "be there by {time}", "starts": "starts {time}",
-        "check_in": "check-in until {time}", "pay_later": "pay on arrival",
+        "check_in_from": "check-in from {time}", "check_in": "check-in until {time}",
+        "check_out": "check-out by {time}", "sleeps": "sleeps {n}",
+        "due": "due on arrival: {amount}", "paid": "paid", "pay_later": "pay on arrival",
         "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
                    "Nov", "Dec"],
@@ -90,7 +106,12 @@ CHECKS = {
            "be_by": "Arrive-by time", "fuel": "Fuel range", "breaks": "Long drive without a break",
            "booking": "Booking status", "check_in": "Hotel check-in time", "fact": "Facts to check",
            "lodging": "Lodging", "continuity": "Days don't connect", "dates": "Dates",
-           "claimed_km": "Distance differs from source", "leg_speed": "Suspicious drive time",
+           "claimed_km": "Distance differs from source",
+           "claimed_drive_min": "Driving time differs from source",
+           "leg_speed": "Slow road, allow extra time", "closed_road": "Closed road",
+           "off_road": "Map point away from the road", "ferry": "Ferry on the route",
+           "roads": "Roads not checked", "tz": "Map point and time zone don't match",
+           "backup": "Backup plan", "sleeps": "Room too small for the party",
            "book_by": "Book-by date", "constraints": "Requirements",
            "booking_rule": "Booking or timed entry not checked", "brand": "Non-brand night, reason missing",
            "departure_day": "Long drive on the day you fly", "stay_name": "Lodging not named",
@@ -103,6 +124,7 @@ CHECKS = {
 # Findings no option leaves out: warnings about safety, and gaps that leave a day unchecked.
 SAFETY = {"daylight", "breaks", "departure_day", "leg_speed", "rest"}
 UNTIMED = {"leg", "timing", "stale_leg"}
+CLAIMED = {"claimed_km", "claimed_drive_min"}
 
 # Names for findings about the whole trip, where the usual one says too little.
 TRIP_WIDE = {"hours": "hours_for", "grounding": "shared_link", "constraint": "constraints"}
@@ -111,6 +133,8 @@ TRIP_WIDE = {"hours": "hours_for", "grounding": "shared_link", "constraint": "co
 PLANNER_WORDS = {
     "allowed by night_ok": "accepted as a short lit drive",
     "night_ok covers short lit drives": "only short lit drives in the dark are accepted",
+    " (be_by)": "",
+    ": run route_legs.py --force, or add ferry_min (0 for none) to legs entered by hand": "",
     "; sleep closer to the airport the night before unless the traveller agreed to this": "",
     "; record them in `hours` on that stop, or on a visit or meal add a fuel stop. If you arrive "
     "after the pump closes, put `refuel` and `hours` on the next day's first stop": ""}
@@ -168,8 +192,9 @@ THAI = r"[\u0e00-\u0e7f]"
 def word_count(text):
     """Words in spaced scripts, plus CJK and kana characters at two per word and Thai
     characters at four per word, since those scripts don't put spaces between words.
-    Web addresses don't count: a traveller taps them, and the plan needs them."""
-    text = URL.sub(" ", text)
+    Web addresses don't count: a traveller taps them, and the plan needs them. Nor do the
+    roads of a drive, "via A82 (117 km)": the report adds those itself."""
+    text = re.sub(r"(?:\S+ ){1,2}\(\d+ km\)", " ", URL.sub(" ", text))
     spaced = re.sub(f"{CJK}|{THAI}", " ", text)
     return (len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", spaced))
             + len(re.findall(CJK, text)) // 2 + len(re.findall(THAI, text)) // 4)
@@ -255,9 +280,11 @@ class Report:
     def __init__(self, plan, result, opts):
         self.plan, self.result = plan, result
         self.sections, self.full = opts["sections"], opts["detail"] == "full"
-        self.lang, self.today = opts["lang"], opts["today"]
+        self.lang, self.today, self.start = opts["lang"], opts["today"], opts.get("start")
         self.title = opts.get("title") or (plan.get("trip") or {}).get("name") or "Road trip"
         self.t, self.names, self.missing = texts(plan, self.lang)
+        self.left_out = sum(self.is_past(day["date"]) for day in plan["days"])
+        self.listed = set()  # backup plans shown with what the checker says about them
         self.english = []  # checker sentences nobody translated
         self.utc_offset = None  # of the clocks at the last stop
         self.blocks = []
@@ -281,16 +308,24 @@ class Report:
     def count(self, key, n):
         return self.t[f"{key}_1" if n == 1 else key].format(n=n)
 
+    def is_past(self, day):
+        """True for a date before the one the report starts from."""
+        day = vt.iso_date(day)
+        return bool(self.start and day and day < self.start)
+
     def day_head(self, i):
         t, day = self.t, date.fromisoformat(self.plan["days"][i - 1]["date"])
         return t["day_head"].format(i=i, wd=t["weekdays"][day.weekday()], day=day.day,
                                     month=day.month, mon=t["months"][day.month - 1])
 
     def each_day(self):
-        """Every day as (heading, day, summary, km, driving time, sunset at the last stop)."""
+        """Every day as (heading, day, summary, km, driving time, sunset). The sunset is the
+        checker's, or the one at the last stop on a day without a timed drive."""
         for i, (day, summary) in enumerate(zip(self.plan["days"], self.result["days"]), 1):
-            sunset = sunset_at(self.plan, day["stops"][-1]["place"],
-                               date.fromisoformat(day["date"]))
+            if self.is_past(day["date"]):
+                continue
+            sunset = summary["sunset"] or sunset_at(self.plan, day["stops"][-1]["place"],
+                                                    date.fromisoformat(day["date"]))
             yield (self.day_head(i), day, summary,
                    *self.figures(summary["km"], summary["drive_min"], summary["km_complete"]),
                    sunset)
@@ -300,7 +335,7 @@ class Report:
         shown = f"{km:.0f}", fmt_drive(minutes, self.t)
         return shown if complete else [f"≥ {x}" for x in shown] if km else ("--", "--")
 
-    def say(self, sentence):
+    def say(self, sentence, check=None):
         """A checker sentence for a traveller: day numbers as dates and minutes as hours, and
         translated if report.labels.messages has it."""
         for words, instead in PLANNER_WORDS.items():
@@ -308,11 +343,13 @@ class Report:
         text = self.t.get("messages", {}).get(sentence, sentence)
         if text == sentence and self.lang not in TEXT:
             self.english.append(sentence)
-        unit = re.match(r"limit \S+ (km|min): ", sentence)
+        unit = re.search(r"\blimit \S+ (km|min): ", sentence)
         if unit:
             text = re.sub(r"\b(D\d+) (\d+)", rf"\1: \2 {unit[1]}", text)
         text = re.sub(r"\b(?:(\d+)h(\d\d)|(\d+) min)\b",
                       lambda m: fmt_drive(int(m[1] or 0) * 60 + int(m[2] or m[3]), self.t), text)
+        if check in ("roads", "closed_road", "backup"):  # there, D1 is a road or part of a name
+            return text
         return re.sub(r"\bD(\d+)\b", lambda m: self.day_head(int(m[1])) if 0 < int(m[1]) <= len(
             self.plan["days"]) else m[0], text)
 
@@ -323,8 +360,12 @@ class Report:
         return self.names.get(check, check)
 
     def place(self, finding):
-        pid = finding["place"]
+        pid = finding.get("place")
         return label(self.plan, pid, self.lang) if pid in self.plan["places"] else ""
+
+    def stay_name(self, stay):
+        """The lodging, or its town while it has no name."""
+        return stay.get("name") or self.place(stay) or "—"
 
     def where(self, finding):
         return f"{self.day_head(finding['day'])} {self.place(finding)}".strip()
@@ -332,11 +373,14 @@ class Report:
     def about(self, finding):
         """What a finding is about, in a few words."""
         check, message = finding["check"], finding["message"]
-        if check == "claimed_km":
-            day, summary = (x["days"][finding["day"] - 1] for x in (self.plan, self.result))
-            return f"{self.where(finding)} ({day['claimed_km']:.0f} → {summary['km']:.0f} km)"
+        if check in CLAIMED:
+            return f"{self.where(finding)} ({self.compared(finding)})"
         if finding["day"]:
             return self.where(finding)
+        if check == "tz":
+            return self.place(finding)
+        if check == "backup":
+            return f"{finding['item']}: {self.say(message, check)}"
         if check == "fact":
             return message.split(": ", 1)[-1]
         if check in ("booking", "book_by"):
@@ -344,7 +388,19 @@ class Report:
             return names.get(finding["item"]) or message
         if check in TRIP_WIDE:  # the number of visits, or the names of the hotels
             return re.split(r" visit| share ", message)[0]
-        return self.say(message)
+        return self.say(message, check)
+
+    def compared(self, finding):
+        """The source's figure and the router's, which can be shorter because of its road."""
+        day, summary = (x["days"][finding["day"] - 1] for x in (self.plan, self.result))
+        if finding["check"] == "claimed_drive_min":
+            return " → ".join(fmt_drive(x, self.t) for x in (
+                day["claimed_drive_min"], summary["drive_min"]))
+        text = f"{day['claimed_km']:.0f} → {summary['km']:.0f} km"
+        if summary["km"] < day["claimed_km"]:
+            roads = vt.roads_of(stop.get("leg") or {} for stop in day["stops"][1:])
+            text += f", {self.t['other_road']}" + (": " + ", ".join(roads) if roads else "")
+        return text
 
     def in_full(self, finding):
         """A finding with what the checker measured."""
@@ -352,7 +408,8 @@ class Report:
             item = next(c for c in self.result["constraints"] if c["id"] == finding["item"])
             return f"{item['nl']} ({self.say(item['detail'])})"
         where = f" ({self.where(finding)})" if finding["day"] else ""
-        return f"{self.name(finding)}{where}: {self.say(finding['message'])}"
+        return (f"{self.name(finding)}{where}: "
+                + self.say(finding["message"], finding["check"]))
 
     def grouped(self, findings):
         """One line for each check, naming each day once."""
@@ -365,8 +422,9 @@ class Report:
         return [f"{name}: " + "; ".join(group) for name, group in groups.items()]
 
     def open_items(self):
-        """(what to confirm, what is worth knowing). Drives nobody measured, safety warnings and
-        changed limits are listed whatever the options, and what an option leaves out is counted."""
+        """(what to confirm, what is worth knowing). Drives nobody measured, safety warnings,
+        other figures than the source's and changed limits are listed whatever the options, and
+        what an option leaves out is counted."""
         def value(x):
             if isinstance(x, bool):
                 return "on" if x else "off"
@@ -374,12 +432,14 @@ class Report:
         findings = [f for f in self.result["findings"] if f["level"] != vt.FAIL]
         confirm = self.grouped(f for f in findings if f["check"] in UNTIMED)
         notes = [self.in_full(f) for f in findings if f["check"] in SAFETY]
+        notes += self.grouped(f for f in findings if f["check"] in CLAIMED)
         changed = [self.say(f"{r['rule'].replace('_', ' ')} {value(r['default'])} → "
                             f"{value(r['value'])}") for r in self.result["rules_changed"]]
         if changed:
             notes.append(self.t["changed_limits"].format(rules=", ".join(changed)))
 
-        rest = [f for f in findings if f["check"] not in UNTIMED | SAFETY]
+        rest = [f for f in findings if f["check"] not in UNTIMED | SAFETY | CLAIMED
+                and (f["check"], f["item"]) not in self.listed]
         written = vt.as_list((self.plan.get("report") or {}).get("open_items"))
         if "issues" in self.sections:
             rest = [f for f in rest if f["check"] != "constraint"]  # listed as a requirement
@@ -422,6 +482,10 @@ class Report:
                        self.count("verdict_warn", counts["WARN"]) if counts["WARN"] else
                        t["verdict_pass"]]
         self.add("p", f"{self.checked()}: {' '.join(verdict)}")
+        days = [self.count(key, n) for key, n in (
+            ("days_done", self.result["days_done"]), ("left_out", self.left_out)) if n]
+        if days:
+            self.add("p", " ".join(days))
         self.bullets("must_fix", [self.in_full(f) for f in self.result["findings"]
                                   if f["level"] == vt.FAIL])
         if "issues" not in self.sections:
@@ -438,7 +502,7 @@ class Report:
         for head, day, _, km, driving, sunset in self.each_day():
             start, end = (label(self.plan, day["stops"][n]["place"], self.lang) for n in (0, -1))
             rows.append([head, day.get("title") or f"{start} → {end}", km, driving, sunset,
-                         (day.get("stay") or {}).get("name") or "—"])
+                         self.stay_name(day.get("stay") or {})])
         self.table(["date", "route", "km", "drive", "sunset", "stay"], rows,
                    [2.2, 4.2, 0.9, 1.6, 1.0, 2.6])
 
@@ -448,13 +512,16 @@ class Report:
             self.add("break")
         self.add("h2", t["days"])
         self.add("p", t["times_note"].format(pct=vt.rules_of(self.plan)["drive_buffer_pct"]))
+        if self.left_out:  # the clocks of the evening before
+            day, summary = (x["days"][self.left_out - 1] for x in (self.plan, self.result))
+            self.stop_row(day, day["stops"][-1], summary["stops"][-1])
         for head, day, summary, km, driving, sunset in self.each_day():
             stay = day.get("stay") or {}
             self.add("h3", " · ".join(filter(None, (head, day.get("title")))))
             self.add("p", " · ".join(filter(None, (
                 f"{t['depart']} {day.get('depart') or '--'}", f"{km} {t['km']}",
                 f"{t['drive']} {driving}", f"{t['sunset']} {sunset}",
-                stay and f"{t['stay']} {stay.get('name') or '—'}", self.check_in(stay)))))
+                stay and f"{t['stay']} {self.stay_name(stay)}", *self.check_in(stay)))))
             if self.full and day.get("intro"):
                 self.add("p", day["intro"])
             self.table(["time", "place", "leg", "notes"],
@@ -477,16 +544,29 @@ class Report:
                 when += "+1" if local.date().isoformat() > day["date"] else ""
                 when += f"–{row['leave']}" if row["leave"] != row["arrive"] else ""
         if row.get("leg_km") is not None:
-            leg = f"{row['leg_km']:.0f} {t['km']}\n{fmt_drive(row['leg_min'], t)}"
+            leg = self.travel(row, stop["leg"])
         if stop.get("refuel"):
             notes.append(t["refuel"])
         if stop.get("be_by"):
             notes.append(t["be_by"].format(time=stop["be_by"]))
-        if vt.is_session(stop):
+        if vt.is_session(stop) and stop.get("kind") != "pass":  # there, hours start with check-in
             notes.append(t["starts"].format(time=stop["hours"][0]))
+        roads = vt.as_list((stop.get("leg") or {}).get("via")) if leg and self.full else None
+        notes.append(roads and t["via"].format(roads=", ".join(roads)))
         notes.append(self.full and stop.get("note") or stop.get("short"))
         return [when, label(self.plan, stop["place"], self.lang), leg,
                 " · ".join(filter(None, notes))]
+
+    def travel(self, row, leg):
+        """Distance and time of a leg, and how it is travelled when nobody drives all of it."""
+        t, km, lines = self.t, row["leg_km"], [fmt_drive(row["leg_min"], self.t)]
+        if row["mode"] != "drive":
+            way = t[row["mode"]] + (f" {round(km, 1):g} {t['km']}" if km else "")
+        else:
+            way = f"{km:.0f} {t['km']}"
+            if leg.get("ferry_min"):
+                lines.append(t["incl_ferry"].format(time=fmt_drive(leg["ferry_min"], t)))
+        return "\n".join([way, *lines])
 
     def clock_change(self, offset):
         """A note when clocks differ from those at the stop before, also overnight."""
@@ -498,8 +578,21 @@ class Report:
         return None
 
     def check_in(self, stay):
-        until = stay.get("check_in_until")
-        return None if until in (None, "always") else self.t["check_in"].format(time=until)
+        return [self.t[key].format(time=stay[field]) for key, field in (
+            ("check_in_from", "check_in_from"), ("check_in", "check_in_until"))
+            if stay.get(field) not in (None, "always")]
+
+    def stay_terms(self, item):
+        """Check-out, how many can sleep there, and what to pay on arrival."""
+        t, due = self.t, item.get("due_on_arrival")
+        return [item.get("check_out_by") and t["check_out"].format(time=item["check_out_by"]),
+                item.get("sleeps") and t["sleeps"].format(n=item["sleeps"]),
+                due and t["due"].format(amount=self.money(item, due))]
+
+    def money(self, item, amount):
+        if not vt.is_number(amount):
+            return amount
+        return f"{item.get('currency') or ''} {amount:,.2f}".strip().removesuffix(".00")
 
     def status(self, item):
         """The status of a booking or a stay, with what is still to pay."""
@@ -507,25 +600,38 @@ class Report:
         if status == "booked" and paid and isinstance(paid, str):
             status = "pending"
         text = self.t["st"].get(status, status)
-        return f"{text} · {self.t['pay_later']}" if status == "booked" and paid is False else text
+        if status != "booked" or not isinstance(paid, bool):
+            return text
+        return f"{text} · {self.t['paid' if paid else 'pay_later']}"
 
     def nights(self):
-        return [(day["date"], day["stay"]) for day in self.plan["days"] if day.get("stay")]
+        return [(day["date"], day["stay"]) for day in self.plan["days"]
+                if day.get("stay") and not self.is_past(day["date"])]
 
     def write_bookings(self):
         self.add("break")
         self.add("h2", self.t["bookings"])
-        items = list(self.plan.get("bookings") or [])
-        if "hotels" not in self.sections:
-            items += [{**stay, "what": stay.get("name"), "date": night}
-                      for night, stay in self.nights()
-                      if not any(b.get("date") == night and vt.is_room(b, stay)
-                                 and b.get("status") == stay.get("status") for b in items)]
+        booked = [b for b in self.plan.get("bookings") or [] if not self.is_past(b.get("date"))]
+        items = list(booked)
+        for night, stay in self.nights() if "hotels" not in self.sections else ():
+            row = {**stay, "what": self.stay_name(stay), "date": night}
+            if any(b.get("cost") and vt.is_room(b, stay) for b in booked):
+                row["cost"] = None  # that row has the price, maybe of several nights
+            for n, b in enumerate(items):
+                if (b.get("date") == night and b.get("status") == stay.get("status")
+                        and vt.is_room(b, stay)):
+                    items[n] = {**row, **b}
+                    break
+            else:
+                items.append(row)
         done = ("booked", "walk_up", "cancelled")
         items.sort(key=lambda b: (b.get("status") in done,
                                   b.get("book_by") or b.get("date") or "", b.get("date") or ""))
-        rows = [[b.get("book_by"), b.get("what"), b.get("date"), self.status(b), b.get("ref"),
-                 " · ".join(filter(None, (b.get("cancel"), b.get("source"))))] for b in items]
+        rows = [[b.get("book_by"), b.get("what"),
+                 "\n".join(filter(None, (b.get("date"), b.get("time")))), self.status(b),
+                 b.get("ref"), " · ".join(filter(None, (
+                     b.get("cost") and f"{self.t['cost']} {self.money(b, b['cost'])}",
+                     *self.stay_terms(b), b.get("cancel"), b.get("source"))))] for b in items]
         if rows:
             self.table(["book_by", "item", "date", "status", "ref", "terms"], rows,
                        [1.75, 3.9, 1.75, 1.3, 1.6, 4.1])
@@ -538,11 +644,11 @@ class Report:
             cost, status = stay.get("cost"), self.status(stay)
             if stay.get("book_by") and stay.get("status") not in ("booked", "cancelled"):
                 status += f" · {self.t['book_by']} {stay['book_by']}"
-            terms = self.check_in(stay), stay.get("ref"), stay.get("cancel"), stay.get("source")
-            rows.append([night, stay.get("name"), stay.get("brand") or "—", stay.get("room"),
-                         None if cost is None
-                         else f"{stay.get('currency') or ''} {cost:,.0f}".strip(),
-                         status, " · ".join(filter(None, terms))])
+            terms = (*self.check_in(stay), *self.stay_terms(stay), stay.get("ref"),
+                     stay.get("cancel"), stay.get("source"))
+            rows.append([night, self.stay_name(stay), stay.get("brand") or "—", stay.get("room"),
+                         None if cost is None else self.money(stay, cost),
+                         status, " · ".join(map(str, filter(None, terms)))])
         if rows:
             self.add("h2", self.t["hotels"])
             self.table(["date", "hotel", "brand", "room", "cost", "status", "terms"], rows,
@@ -552,12 +658,20 @@ class Report:
         t = self.t
         self.add("h2", t["issues"])
         self.bullets("requirements", self.requirements())
-        lines = []
-        for c in self.plan.get("contingencies") or []:
-            head = c.get("risk", "")
+        lines, works = [], {b["index"] for b in self.result["backups"] if b["verdict"] == "PASS"}
+        for n, c in enumerate(self.plan.get("contingencies") or []):
+            head, name = c.get("risk", ""), str(c.get("risk") or c.get("plan_file") or "backup")
+            self.listed.add(("backup", name))
+            if self.is_past(c.get("decide_by")):
+                continue
             if c.get("decide_by"):
                 head += f" ({t['decide_by']} {c['decide_by']})"
-            body = " · ".join(filter(None, (c.get("trigger"), c.get("plan"), c.get("source"))))
+            said = [self.say(f["message"], "backup") for f in self.result["findings"]
+                    if (f["check"], f["item"]) == ("backup", name)]
+            if n in works:
+                said.append(t["backup_ok"].format(file=c["plan_file"]))
+            body = " · ".join(filter(None, (c.get("trigger"), c.get("plan"), *said,
+                                            c.get("source"))))
             lines.append(f"{head}: {body}" if body else head)
         self.bullets("plans", lines)
         confirm, notes = self.open_items()
@@ -618,8 +732,8 @@ UNBROKEN = {"time", "leg", "date", "km", "drive"}
 def phone_cell(column, head, value):
     """A table cell on its own: numbers get their column name, so "60" reads "60 km"."""
     text = str(value).replace("\n", " ")
-    if column not in LABELLED:
-        return text
+    if column not in LABELLED or column == "leg" and not text[:1].isdigit():
+        return text  # "Ferry 45 min" says how to get there
     return f"{text} {head}" if column == "km" else f"{head} {text}"
 
 
@@ -680,7 +794,8 @@ h1{color:var(--head);margin:.2em 0}h2{color:var(--head);border-bottom:2px solid 
 padding-bottom:4px;margin-top:2em}h3{background:var(--band);padding:8px 10px;border-radius:6px}
 h4{margin:1.2em 0 .3em}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:.6em 0}
 th,td{border:1px solid var(--line);padding:5px 7px;text-align:start;vertical-align:top}
-th{background:var(--band)}td{white-space:pre-line}.n{white-space:pre}p{margin:.4em 0}
+th{background:var(--band)}td{white-space:pre-line}.n{white-space:pre}.w{min-width:12em}
+p{margin:.4em 0}
 a{color:var(--head)}h1,h2,h3,p,li,a{overflow-wrap:anywhere}
 @media (max-width:600px){body{padding:16px 10px}th,td{padding:4px}}
 @media print{h3{break-after:avoid}tr{break-inside:avoid}body{max-width:none}}
@@ -708,7 +823,8 @@ def to_html(blocks, title, lang="en"):
             out.append("<ul>" + "".join(f"<li>{linked(x)}</li>" for x in b[1]) + "</ul>")
         elif kind == "table":
             head = "".join(f"<th>{esc(h)}</th>" for h in b[1])
-            cells = ["<td class=n>" if c in UNBROKEN else "<td>" for c in b[4]]
+            cells = ["<td class=n>" if c in UNBROKEN else "<td class=w>" if c == "terms" else "<td>"
+                     for c in b[4]]
             body = "".join("<tr>" + "".join(f"{td}{linked(x)}</td>" for td, x in zip(cells, r))
                            + "</tr>" for r in b[2])
             out.append(f'<div class="t"><table><tr>{head}</tr>{body}</table></div>')
@@ -955,7 +1071,13 @@ def render(args):
     if today is None:
         raise vt.PlanError(f"--today: expected YYYY-MM-DD, got {args.today!r}")
     plan, result = vt.evaluate(args.plan, today)
+    if os.path.exists(args.out) and os.path.samefile(args.out, args.plan):
+        raise vt.PlanError(f"--out {args.out} is the plan itself: choose a new file name")
     check_fields(plan)
+    start = vt.iso_date(args.start)
+    if args.start and not (start and args.start <= plan["days"][-1]["date"]):
+        raise vt.PlanError(f"--from: expected a date up to {plan['days'][-1]['date']}, "
+                           f"got {args.start!r}")
     prefs = plan.get("report") or {}
     fmt = args.format or os.path.splitext(args.out)[1].lstrip(".") or prefs.get("format", "md")
     if fmt not in ("md", "html", "pdf"):
@@ -969,7 +1091,7 @@ def render(args):
     opts = {"lang": args.lang or prefs.get("lang") or "en",
             "detail": args.detail or prefs.get("detail") or "full",
             "sections": [name for name in SECTIONS if name in sections],
-            "title": args.title or prefs.get("title"), "today": today}
+            "title": args.title or prefs.get("title"), "today": today, "start": start}
     layout = args.layout or prefs.get("layout") or ("phone" if fmt == "md" else "print")
     report = Report(plan, result, opts)
     blocks, title = report.blocks, report.title
@@ -1010,6 +1132,8 @@ def main():
                         help="md only: phone turns tables into lists (default for md)")
     parser.add_argument("--title")
     parser.add_argument("--today", help="YYYY-MM-DD, for book-by checks (default: today)")
+    parser.add_argument("--from", dest="start", metavar="DATE",
+                        help="YYYY-MM-DD: leave out what has an earlier date")
     args = parser.parse_args()
     if args.print_labels:
         labels = {k: v for k, v in TEXT["en"].items() if k != "st"}
