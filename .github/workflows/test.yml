@@ -1,0 +1,51 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  SKILL: plugins/legwise/skills/road-trip-planner
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]  # Ubuntu 26.04 has no Python 3.9 build
+        python: ["3.9", "3.x"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: true
+      - name: Install time zone data
+        if: runner.os == 'Windows'
+        run: python -m pip install tzdata
+      - name: Tests without reportlab
+        run: cd "$SKILL/scripts" && python -m unittest
+      - name: Install reportlab
+        run: python -m pip install 'reportlab!=5.1.0'  # 5.1.0 installs on 3.9, then refuses it
+      - name: Tests with reportlab
+        run: cd "$SKILL/scripts" && python -m unittest
+      - name: The shipped example report is up to date
+        run: |
+          for format in md html pdf; do
+            python "$SKILL/scripts/render_report.py" examples/melbourne-adelaide-christmas.json \
+              --out "example.$format" --today 2026-11-09
+          done
+          diff --strip-trailing-cr example.md examples/report-phone.md
+      - name: One version everywhere
+        shell: python
+        run: |
+          import re, sys
+          places = {"plugins/legwise/.claude-plugin/plugin.json": r'"version": "(.+)"',
+                    ".claude-plugin/marketplace.json": r'"version": "(.+)"',
+                    "CHANGELOG.md": r"\A# Changelog\s+## (\S+)",
+                    "README.md": r"skill-v(.+?)\.zip"}
+          found = {path: re.findall(pattern, open(path, encoding="utf-8").read())
+                   for path, pattern in places.items()}
+          print(found)
+          sys.exit(len(set(map(frozenset, found.values()))) != 1)
