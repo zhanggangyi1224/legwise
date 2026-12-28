@@ -100,12 +100,8 @@ class Injected(unittest.TestCase):
         plan["days"][0]["depart"] = "19:00"
         leg = plan["days"][0]["stops"][1]["leg"]
         leg.update(km=0, drive_min=210)
-        self.assertEqual(found(plan, "daylight"), [(vt.FAIL, "D1 B")])
-        leg["night_ok"] = True
-        self.assertEqual(found(plan, "daylight"), [(vt.WARN, "D1 B")])
-        self.assertEqual(found(plan, "breaks"), [])  # nobody is driving
-        messages = [f["message"] for f in run(plan)["findings"] if f["check"] == "daylight"]
-        self.assertTrue(messages[0].endswith("before sunset (a ferry crossing)"), messages)
+        self.assertEqual(found(plan, "daylight") + found(plan, "breaks"), [])  # nobody is driving
+        self.assertIsNone(run(plan)["days"][0]["sunset_slack_min"])
 
     def test_night_drive_split_by_waypoints(self):
         def night(*minutes, first="20:00", ferry=None):
@@ -122,7 +118,8 @@ class Injected(unittest.TestCase):
         self.assertEqual(level, vt.FAIL)
         self.assertIn("up to 60 min in a row; this is 120 min)", message)
         self.assertEqual([level for level, _ in night(30, 30)], [vt.WARN] * 2)
-        self.assertEqual({level for level, _ in night(40, 90, 40, ferry=90)}, {vt.FAIL, vt.WARN})
+        (level, message), = night(40, 90, 40, ferry=90)  # a ferry is no rest from the dark
+        self.assertEqual((level, "this is 80 min)" in message), (vt.FAIL, True))
         # Dark until 06:07 and again after 19:22, with a day's drive in between.
         self.assertEqual([level for level, _ in night(40, 700, 40, first="05:30")], [vt.WARN] * 2)
 
@@ -181,6 +178,10 @@ class LegNumbers(unittest.TestCase):
 
     def test_implausibly_slow_long_leg(self):
         self.assertEqual(self.leg("leg_speed", drive_min=330), [vt.WARN])
+        plan = clean_plan()
+        plan["days"][0]["stops"][1]["leg"]["drive_min"] = 330
+        self.assertIn("150 km in 5h30 is 27 km/h: a slow road, or a map point off the main road",
+                      [f["message"] for f in run(plan)["findings"]])
 
     def test_leg_from_another_place(self):
         self.assertEqual(self.leg("stale_leg", **{"from": "c"}), [vt.UNKNOWN])
@@ -208,6 +209,137 @@ class LegNumbers(unittest.TestCase):
         plan["days"][1]["stops"].insert(1, {"place": "b", "kind": "pass",
                                             "leg": {"km": 0.4, "drive_min": 0, "source": "x"}})
         self.assertEqual(found(plan, "stale_leg"), [])
+
+
+class Legs(unittest.TestCase):
+    """Other ways to travel than driving, ferries on the way, and what the router says."""
+
+    def leg(self, **fields):
+        plan = clean_plan()  # 150 km in 110 min on day 1, 160 km in 115 min on day 2
+        plan["days"][0]["stops"][1]["leg"].update(fields)
+        return plan
+
+    def test_only_driving_counts(self):
+        for mode in ("ferry", "walk", "ride"):
+            plan = self.leg(mode=mode, drive_min=600)
+            plan["days"][0]["depart"] = "19:00"
+            result = run(plan)
+            day = result["days"][0]
+            self.assertEqual((day["km"], day["drive_min"], day["sunset_slack_min"]), (0, 0, None))
+            self.assertEqual(day["stops"][1]["arrive"], "05:00")  # no drive buffer
+            # It counts as sleep too, so there is no `rest` finding.
+            self.assertEqual({f["check"] for f in result["findings"]},
+                             {"check_in", "departure_day"}, mode)
+
+    def test_zero_km_is_a_ferry_unless_the_leg_says_otherwise(self):
+        for fields, mode in [({}, "ferry"), ({"drive_min": 0}, "drive"),
+                             ({"ferry_min": 0}, "drive"), ({"mode": "walk"}, "walk"),
+                             ({"km": None}, "drive")]:
+            leg = {"km": 0, "drive_min": 12, **fields}
+            self.assertEqual(vt.leg_mode(leg), mode, leg)
+        self.assertEqual(vt.driven({"km": 90, "drive_min": 100, "ferry_min": 45}), (90, 55))
+        self.assertEqual(vt.driven({"km": 90, "drive_min": 100, "mode": "ride"}), (0, 0))
+        self.assertEqual(vt.driven({}), (0, 0))
+
+    def test_ferry_inside_a_drive(self):
+        plan = self.leg(km=100, drive_min=190, ferry_min=100)
+        day = run(plan)["days"][0]
+        self.assertEqual((day["km"], day["drive_min"]), (100, 90))
+        self.assertEqual(day["stops"][1]["arrive"], "11:19")  # only the driving gets the buffer
+        self.assertEqual(found(plan, "stale_leg") + found(plan, "leg_speed"), [])
+        self.assertEqual(found(self.leg(km=100, drive_min=90), "stale_leg"),
+                         [(vt.UNKNOWN, "D1 B")])  # too short for the straight line
+        self.assertEqual(found(self.leg(km=100, drive_min=130, ferry_min=100), "stale_leg"),
+                         [(vt.UNKNOWN, "D1 B")])  # 100 km in half an hour
+        self.assertEqual(found(self.leg(km=1.2, drive_min=11, ferry_min=11), "stale_leg"), [])
+
+    def test_ferry_minutes_are_a_break_after_the_drive(self):
+        for ferry_min, expected in [(15, []), (14, [(vt.WARN, "D1 B")])]:
+            plan = self.leg()
+            plan["days"][0]["stops"][1:1] = [{"place": "a", "kind": "pass", "leg": {
+                "km": 90, "drive_min": 70 + ferry_min, "ferry_min": ferry_min, "source": "x"}}]
+            self.assertEqual(found(plan, "breaks"), expected, ferry_min)
+
+    def test_one_reminder_about_ferries(self):
+        plan = self.leg(drive_min=155, ferry_min=45, ferry="Sealink")
+        plan["days"][1]["stops"][1]["leg"].update(drive_min=135, ferry_min=20)
+        self.assertEqual(found(plan, "ferry"), [(vt.WARN, "trip")])
+        message, = (f["message"] for f in run(plan)["findings"] if f["check"] == "ferry")
+        self.assertIn("Sealink (D1, 45 min), a ferry (D2, 20 min): check sailing times", message)
+        plan["facts"].append(dict(plan["facts"][0], id="f2", topic="ferry"))
+        self.assertEqual(found(plan, "ferry"), [])
+        self.assertEqual(found(self.leg(mode="ferry"), "ferry"), [])  # a leg of its own
+
+    def test_one_reminder_about_the_roads(self):
+        roads = ["1 (117 km)", "939 (21 km)", "95 (44 km)", "West 6th Avenue Freeway (9 km)",
+                 "Tioga Road (9 km)"]
+        def message(plan):
+            return [f["message"] for f in run(plan)["findings"] if f["check"] == "roads"]
+        self.assertEqual(found(self.leg(via=roads), "roads"), [(vt.WARN, "trip")])
+        text, = message(self.leg(via=roads))
+        self.assertTrue(text.endswith("gravel on West 6th Avenue Freeway, Tioga Road, 939, 95, 1"),
+                        text)
+        text, = message(self.leg(via=[f"B{n} (9 km)" for n in range(12)]))
+        self.assertTrue(text.endswith("B11, B0, B1, B2, B3, B4, B5 and 4 more"), text)
+        self.assertEqual(message(self.leg(via=[])), [])
+        plan = self.leg(via=roads)
+        plan["facts"][0]["topic"] = "roads"
+        self.assertEqual(message(plan), [])
+
+    def test_closed_road_fails_while_it_is_in_the_plan(self):
+        plan = self.leg(closed="landslide, example.com")
+        self.assertEqual(found(plan, "closed_road"), [(vt.FAIL, "D1 B")])
+        self.assertEqual(run(plan)["verdict"], "FAIL")
+        plan["days"][0]["stops"][1]["leg"] = {"closed": "landslide"}  # not measured yet
+        self.assertEqual(found(plan, "closed_road"), [(vt.FAIL, "D1 B")])
+        for mode, text in [("drive", "this road is closed: x"), ("walk", "this walk is closed: x"),
+                           ("ferry", "this ferry isn't running: x"),
+                           ("ride", "this ride isn't running: x")]:
+            self.assertEqual([f["message"] for f in run(self.leg(mode=mode, closed="x"))["findings"]
+                              if f["check"] == "closed_road"], [text])
+
+    def test_map_point_away_from_the_road(self):
+        self.assertEqual(found(self.leg(off_road_km=8.0), "off_road"), [(vt.WARN, "D1 B")])
+        self.assertEqual(found(self.leg(off_road_km=0.9), "off_road"), [])
+
+    def test_router_estimate_just_over_the_limit(self):
+        def detail(limit, source="OSRM demo server, 2026-11-04"):
+            plan = self.leg(source=source)
+            plan["days"][1]["stops"][1]["leg"]["source"] = source
+            plan["hard_constraints"] = [{"id": "d", "nl": "short days", "type":
+                                         "max_daily_drive_min", "params": {"minutes": limit}}]
+            constraint, = run(plan)["constraints"]
+            self.assertEqual(constraint["status"], vt.FAIL)
+            return constraint["detail"]
+        self.assertIn("D1 110, D2 115; a router estimate, often 10-25% long", detail(100))
+        self.assertNotIn("estimate", detail(92))  # 115 is exactly 25% over
+        self.assertNotIn("estimate", detail(100, source="map"))
+
+    def test_claimed_figures(self):
+        def messages(via=("1 (100 km)", "939 (50 km)"), **claims):
+            plan = self.leg(via=list(via))
+            plan["days"][0].update(claims)
+            return {f["check"]: f["message"] for f in run(plan)["findings"]
+                    if f["check"].startswith("claimed")}
+        lower = messages(claimed_km=200)["claimed_km"]
+        self.assertIn("(25% apart) via 1, 939: the router may have taken another road", lower)
+        self.assertIn("(25% apart): the router may", messages([], claimed_km=200)["claimed_km"])
+        self.assertNotIn("another road", messages(claimed_km=100)["claimed_km"])
+        self.assertIn("says 60 min, routed legs total 110 min (83% apart)",
+                      messages(claimed_drive_min=60)["claimed_drive_min"])
+        self.assertEqual(messages(claimed_km=150, claimed_drive_min=105), {})
+        self.assertEqual(messages(claimed_drive_min=140), {})  # more time than needed is margin
+
+    def test_coordinates_and_time_zone(self):
+        for tz, lat, lon, expected in [
+                ("Australia/Adelaide", 138.6 - 90, -34.93, [vt.UNKNOWN]),  # as if swapped
+                ("Africa/Johannesburg", 18.42, -33.92, [vt.UNKNOWN]),
+                ("Pacific/Auckland", -38.14, 176.25, []), ("Pacific/Apia", -13.83, -171.76, []),
+                ("Asia/Shanghai", 39.47, 75.99, []), ("America/Nome", 64.5, -165.4, []),
+                ("Europe/Madrid", 42.88, -8.54, []), ("Asia/Tokyo", None, None, [])]:
+            plan = clean_plan()
+            plan["places"]["x"] = {"name": "X", "tz": tz, "lat": lat, "lon": lon}
+            self.assertEqual([level for level, _ in found(plan, "tz")], expected, tz)
 
 
 class Clock(unittest.TestCase):
@@ -308,11 +440,11 @@ class Clock(unittest.TestCase):
     def test_night_on_a_ferry_is_rest(self):
         plan = clean_plan()
         for depart, minutes, leave, expected in [
-                ("21:00", 540, "08:30", []),  # arrives 06:54
-                ("21:00", 540, "06:00", [(vt.FAIL, "D2")]),
-                ("22:00", 180, "08:30", [(vt.WARN, "D2")])]:  # arrives 01:18
+                ("21:00", 540, "08:30", []),  # arrives 06:00
+                ("21:00", 540, "05:30", [(vt.FAIL, "D2")]),
+                ("22:00", 180, "08:30", [(vt.WARN, "D2")])]:  # arrives 01:00
             plan["days"][0].update(depart=depart)
-            plan["days"][0]["stops"][1]["leg"].update(km=0, drive_min=minutes, night_ok=True)
+            plan["days"][0]["stops"][1]["leg"].update(km=0, drive_min=minutes)
             plan["days"][1]["depart"] = leave
             self.assertEqual(found(plan, "rest"), expected, (depart, minutes, leave))
 
@@ -399,6 +531,23 @@ class Fuel(unittest.TestCase):
         self.assertIn("increases UNKNOWN fuel", gate(one, two, user_requested=True,
                                                      allow_new_unknowns=True)[2][0])
 
+    def test_fuel_left_in_the_morning(self):
+        def fuel(left, **first_stop):
+            plan = clean_plan()  # 160 km on day 2, range 350 km and usable range 280 km
+            plan["days"][1]["fuel_left_km"] = left
+            plan["days"][1]["stops"][0].update(first_stop)
+            return [f["message"] for f in run(plan)["findings"] if f["check"] == "fuel"]
+        self.assertEqual(fuel(None) + fuel(200), [])  # 200 km left with 20% held back is 160
+        self.assertEqual(fuel(190), ["160 km without refuelling after the start of D2 (190 km "
+                                     "left), usable range is 152 km: refuel before here"])
+        self.assertEqual(fuel(0, refuel=True, hours="always"), [])
+        self.assertEqual(fuel(9999), [])
+
+    def test_assumed_full_tank_is_said(self):
+        first, second = self.long_way((5,), hours="always")
+        self.assertIn("after the start (a full tank is assumed), usable", first["message"])
+        self.assertNotIn("assumed", second["message"])
+
     def test_run_without_a_break_is_one_warning(self):
         plan = clean_plan()
         leg = {"km": 100, "drive_min": 70, "source": "x"}
@@ -422,7 +571,7 @@ class Daylight(unittest.TestCase):
             plan["places"][pid].update(tz=tz, lat=lat, lon=lon)
         plan["days"] = plan["days"][:1]
         plan["days"][0].update(date=day, depart=depart)
-        plan["days"][0]["stops"][1]["leg"].update({"km": 0, "drive_min": 40, **leg})
+        plan["days"][0]["stops"][1]["leg"].update({"km": 40, "drive_min": 40, **leg})
         return found(plan, "daylight")
 
     def test_buffer_before_sunset(self):
@@ -556,12 +705,42 @@ class Preferences(unittest.TestCase):
         self.assertEqual(c["status"], vt.FAIL)
 
     def test_avoid_tag_clear(self):
-        c = self.constraint(self.with_visit(["cave"]), "avoid_tag", {"tag": "boat"})
+        c = self.constraint(self.with_visit(["cave"]), "avoid_tag", {"tag": "beach"})
         self.assertEqual(c["status"], "PASS")
 
     def test_avoid_tag_untagged_is_unknown(self):
         c = self.constraint(self.with_visit(None), "avoid_tag", {"tag": "boat"})
         self.assertEqual(c["status"], vt.UNKNOWN)
+
+    def test_no_ferries(self):
+        for tag, fields, expected in [
+                ("ferry", {"mode": "ferry"}, vt.FAIL), ("ferries", {"ferry_min": 45}, vt.FAIL),
+                ("Boat", {"km": 0, "ferry_min": None}, vt.FAIL), ("boats", {}, "PASS"),
+                ("ferry", {"ferry_min": None}, vt.UNKNOWN),
+                ("ferry", {"mode": "walk", "ferry_min": None}, "PASS"),
+                ("boat_tour", {"ferry_min": 45}, "PASS")]:
+            plan = self.with_visit(["cave"])
+            for day in plan["days"]:
+                for stop in day["stops"][1:]:
+                    stop["leg"] = {"km": 1, "drive_min": 2, "ferry_min": 0}
+            plan["days"][0]["stops"][1]["leg"].update(fields)
+            with self.subTest(tag=tag, **fields):
+                self.assertEqual(self.constraint(plan, "avoid_tag", {"tag": tag})["status"],
+                                 expected)
+
+    def test_drives_that_are_not_measured_yet(self):
+        plan = self.with_visit(["cave"])
+        legs = [stop.setdefault("leg", {}) for day in plan["days"] for stop in day["stops"][1:]]
+        legs[0].update(ferry_min=0)
+        legs[2].update(km=None)
+        def detail():
+            c = self.constraint(copy.deepcopy(plan), "avoid_tag", {"tag": "ferry"})
+            self.assertEqual(c["status"], vt.UNKNOWN)
+            return c["detail"]
+        self.assertEqual(detail(), "2 drive(s) are not measured yet")
+        del legs[0]["ferry_min"]
+        self.assertTrue(detail().startswith("1 drive(s) don't say if a ferry is part of them: run "
+                                            "route_legs.py --force"))
 
     def test_nightly_cost_over(self):
         c = self.constraint(clean_plan(), "max_nightly_cost", {"amount": 90})
@@ -572,6 +751,20 @@ class Preferences(unittest.TestCase):
         del plan["days"][0]["stay"]["cost"]
         c = self.constraint(plan, "max_nightly_cost", {"amount": 200})
         self.assertEqual(c["status"], vt.UNKNOWN)
+
+    def test_missing_costs_are_named_in_words(self):
+        for stay, expected in [(None, "no cost for D1"), ({"place": "b"}, "no cost for D1 B"),
+                               ({"place": "b", "name": "Inn"}, "no cost for D1 Inn")]:
+            for ctype in ("max_nightly_cost", "max_budget"):
+                plan = clean_plan()
+                plan["days"][0]["stay"] = stay
+                c = self.constraint(plan, ctype, {"amount": 200})
+                self.assertEqual((c["status"], c["detail"]), (vt.UNKNOWN, expected))
+        plan = clean_plan()
+        plan["bookings"] = [{"id": "k_car", "what": "Rental car", "status": "booked"},
+                            {"id": "k_tour", "status": "booked"}]
+        self.assertEqual(self.constraint(plan, "max_budget", {"amount": 200})["detail"],
+                         "no cost for Rental car, k_tour")
 
     def test_no_visits_on(self):
         c = self.constraint(self.with_visit(["cave"]), "no_visits_on",
@@ -1058,7 +1251,19 @@ class Gate(unittest.TestCase):
         dearer["extra_costs"].append({"what": "Boat", "cost": 300})
         other = clean_plan()
         other["preferences"] = {"hotel_brands": ["Accor"]}
-        moved, overdue, stale, astray = (clean_plan() for _ in range(4))
+        moved, overdue, stale, astray, shut_road, off_road = (clean_plan() for _ in range(6))
+        shut_road["days"][0]["stops"][1]["leg"]["closed"] = "flood"
+        off_road["days"][0]["stops"][1]["leg"]["off_road_km"] = 8
+        dry, longer, slower, early, crowded = (clean_plan() for _ in range(5))
+        dry["days"][1]["fuel_left_km"] = 0
+        longer["days"][0]["claimed_km"] = 500
+        slower["days"][0]["claimed_drive_min"] = 60
+        early["days"][0]["stay"]["check_in_from"] = "15:00"
+        crowded["trip"] = {"travellers": 3}
+        crowded["days"][0]["stay"]["sleeps"] = 2
+        ticket = self.with_rule("max_budget", amount=200)
+        ticket["bookings"] = [{"id": "t", "what": "Tour", "status": "unbooked", "cost": 300,
+                               "book_by": "2026-11-30"}]
         moved["days"][0]["stay"]["date"] = "2026-11-09"
         overdue["days"][0]["stay"].update(status="held", source="x", book_by="2026-11-01")
         stale["days"][0]["stops"][1]["leg"]["from"] = "c"
@@ -1074,7 +1279,18 @@ class Gate(unittest.TestCase):
                 (moved, lambda p: p["days"][0]["stay"].pop("date"), "b (booking)"),
                 (overdue, lambda p: p["days"][0]["stay"].pop("book_by"), "b (book_by)"),
                 (stale, lambda p: p["days"][0]["stops"][1]["leg"].pop("from"), "b (stale_leg)"),
-                (astray, lambda p: p["days"][0]["stops"][1]["leg"].pop("to"), "b (stale_leg)")]:
+                (astray, lambda p: p["days"][0]["stops"][1]["leg"].pop("to"), "b (stale_leg)"),
+                (shut_road, lambda p: p["days"][0]["stops"][1]["leg"].pop("closed"),
+                 "b (closed_road)"),
+                (off_road, lambda p: p["days"][0]["stops"][1]["leg"].pop("off_road_km"),
+                 "b (off_road)"),
+                (dry, lambda p: p["days"][1].pop("fuel_left_km"), "everywhere (fuel)"),
+                (longer, lambda p: p["days"][0].pop("claimed_km"), "everywhere (claimed_km)"),
+                (slower, lambda p: p["days"][0].pop("claimed_drive_min"),
+                 "everywhere (claimed_drive_min)"),
+                (early, lambda p: p["days"][0]["stay"].pop("check_in_from"), "b (check_in)"),
+                (crowded, lambda p: p["days"][0]["stay"].pop("sleeps"), "b (sleeps)"),
+                (ticket, lambda p: p["bookings"][0].pop("cost"), "r (constraint)")]:
             new = copy.deepcopy(old)
             delete(new)
             with self.subTest(gone):
@@ -1089,8 +1305,17 @@ class Gate(unittest.TestCase):
         booked = clean_plan()["days"][0]["stay"]
         stale["days"][0]["stops"][1]["leg"]["from"] = "c"
         by_hand = {"km": 152, "drive_min": 110, "source": "map"}
+        shut_road = clean_plan()
+        shut_road["days"][0]["stops"][1]["leg"]["closed"] = "flood"
         redated = self.town_visit(dwell_min=30, hours_for="2026-11-18")
         unknown = self.town_visit(dwell_min=30, hours=None, hours_for=None)
+        ticket = self.with_rule("max_budget", amount=200)
+        ticket["bookings"] = [{"id": "t", "what": "Tour", "status": "unbooked", "cost": 300,
+                               "book_by": "2026-11-30"}]
+        too_late = clean_plan()
+        too_late["days"][0]["stay"].update(status="unbooked", source="x", check_in_from="09:00",
+                                           check_in_until="09:30")
+        inn = {"name": "Hillside Inn", "check_in_from": None, "check_in_until": "20:00"}
         for old, repair, text in [
                 (dear, lambda p: p["extra_costs"][0].update(cost=50), "FAIL 1 -> 0"),
                 (other, lambda p: p["days"][0]["stay"].update(brand_note="none in town"),
@@ -1098,16 +1323,69 @@ class Gate(unittest.TestCase):
                 (overdue, lambda p: p["days"][0].update(stay=booked), "FAIL 1 -> 0"),
                 (stale, lambda p: p["days"][0]["stops"][1].update(leg=by_hand),
                  "UNKNOWN 1 -> 0"),
+                (shut_road, lambda p: p["days"][0]["stops"][1].update(leg=by_hand),  # a detour
+                 "FAIL 1 -> 0"),
                 (redated, lambda p: p["days"][1]["stops"][1].update(hours_for="2026-11-11"),
                  "UNKNOWN 1 -> 0"),
                 (redated, lambda p: p["days"][1]["stops"][1].update(hours="always",
                                                                     hours_for=None),
                  "UNKNOWN 1 -> 0"),
                 (unknown, lambda p: p["days"][1]["stops"][1].update(hours=["08:00", "17:00"]),
-                 "UNKNOWN 1 -> 0")]:
+                 "UNKNOWN 1 -> 0"),
+                (ticket, lambda p: p["bookings"][0].update(cost=50), "FAIL 1 -> 0"),
+                (ticket, lambda p: p["bookings"][0].update(cost=0), "FAIL 1 -> 0"),  # it is free
+                (ticket, lambda p: p["bookings"][0].update(status="cancelled", cost=None),
+                 "FAIL 1 -> 0"),
+                (too_late, lambda p: p["days"][0]["stay"].update(inn), "FAIL 1 -> 0")]:
             new = copy.deepcopy(old)
             repair(new)
             self.assertEqual(gate(old, new)[:2], (True, [text]))
+        self.assertEqual(gate(ticket, dict(ticket, bookings=[]))[:2],
+                         (True, ["FAIL 1 -> 0", "no longer checked: t"]))
+
+    def test_deleting_one_of_two_is_no_repair(self):
+        old = clean_plan()  # one visit to B is cut, the other is only called something else
+        old["days"][1]["stops"][1:1] = [
+            {"place": "b", "kind": "visit", "dwell_min": 0, "hours": "closed", "booking": "none",
+             "leg": {"km": 0, "drive_min": 0, "source": "x"}} for _ in range(2)]
+        new = copy.deepcopy(old)
+        del new["days"][1]["stops"][1]
+        new["days"][1]["stops"][1].update(kind="pass", hours=None)
+        self.rejects(new, "no longer checked: b (booking_rule), b (dwell), b (hours)", old=old)
+
+    def test_drive_that_is_called_a_walk_is_said(self):
+        old = clean_plan()
+        old["days"][0]["depart"] = "19:00"
+        old["days"][1]["stops"][1]["leg"]["mode"] = "ferry"
+        for mode in ("walk", "ride", "ferry"):
+            new = copy.deepcopy(old)
+            new["days"][0]["stops"][1]["leg"]["mode"] = mode
+            accepted, _, worse = gate(old, new)
+            self.assertEqual((accepted, worse), (True, [
+                f"the leg to B is now a {mode}, so it is no longer checked as a drive"]))
+        new["days"][0]["stops"][1]["leg"].update(km=0, drive_min=45)  # another way to get there
+        self.assertEqual(gate(old, new)[2], [])
+        self.assertEqual(gate(old, copy.deepcopy(old), user_requested=True)[2], [])
+        old["days"][0]["stops"][1]["leg"], new = {}, copy.deepcopy(old)
+        new["days"][0]["stops"][1]["leg"] = {"mode": "walk"}  # it had no numbers to check
+        self.assertEqual(gate(old, new)[2], [])
+
+    def test_closure_that_went_with_its_stop_is_said(self):
+        old = clean_plan()
+        old["places"]["d"] = dict(old["places"]["b"], name="D")
+        old["days"][1]["stops"].insert(1, {
+            "place": "d", "kind": "pass",
+            "leg": {"km": 5, "drive_min": 10, "source": "x", "closed": "flood"}})
+        new = copy.deepcopy(old)
+        del new["days"][1]["stops"][1]
+        leg = new["days"][1]["stops"][1]["leg"]
+        leg.update(km=162, drive_min=118)
+        text = "a drive is no longer marked closed (flood): check that none uses that road"
+        accepted, reasons, worse = gate(old, new)
+        self.assertEqual((accepted, reasons[0], worse), (True, "FAIL 1 -> 0", [text]))
+        leg["closed"] = "flood"  # the new leg takes the same road
+        self.assertEqual(gate(old, new), (False, [
+            "introduces FAIL closed_road at D2 C: this road is closed: flood"], []))
 
     def test_later_deadline_is_said(self):
         old, new = clean_plan(), clean_plan()
@@ -1210,6 +1488,13 @@ class Gate(unittest.TestCase):
         new["days"][0]["stay"]["check_in_until"] = None
         self.rejects(new, "1 failure(s) can't be checked any more", old=old,
                      allow_new_unknowns=True)
+        old = clean_plan()
+        del old["hard_constraints"][0]
+        new = copy.deepcopy(old)
+        old["days"][0]["stops"][1]["leg"]["closed"] = "flood"
+        new["days"][0]["stops"][1]["leg"] = {}
+        self.rejects(new, "1 failure(s) can't be checked any more", old=old,
+                     allow_new_unknowns=True)
         # A question that was open already says nothing about the failure next to it.
         def two_visits(opening):
             plan = self.town_visit(hours=None)
@@ -1218,8 +1503,9 @@ class Gate(unittest.TestCase):
             return plan
         self.assertIn("FAIL 1 -> 0", gate(two_visits("closed"), two_visits(["08:00", "17:00"]))[1])
         # A failure that was really repaired still counts.
+        old, new = clean_plan(), clean_plan()
+        old["days"][0]["stay"]["check_in_until"] = "09:00"
         old["days"][1]["stops"][1]["leg"] = {}
-        new["days"][0]["stay"]["check_in_until"] = "21:00"
         self.assertIn("FAIL 1 -> 0", gate(old, dict(new, days=[new["days"][0], old["days"][1]]))[1])
 
     def test_removed_leg_is_no_shorter_day(self):
@@ -1320,6 +1606,19 @@ class Stays(unittest.TestCase):
             dict(stay_in)]
         plan["days"][0]["stay"]["check_in_until"] = "11:00"
         self.assertEqual(found(plan, "check_in"), [])
+
+    def test_early_arrival(self):
+        for opens, expected in [("11:00", []), ("11:02", [(vt.WARN, "D1 stay")]),
+                                ("15:00", [(vt.WARN, "D1 stay")])]:  # arrives 10:01
+            for until in ("21:00", "always"):
+                plan = self.two_nights(check_in_from=opens, check_in_until=until)
+                self.assertEqual(found(plan, "check_in"), expected, opens)
+
+    def test_beds_for_everyone(self):
+        for heads, sleeps, expected in [(3, 2, [(vt.WARN, "D1 stay")]), (2, 2, []), (3, None, []),
+                                        ("a family", 2, [])]:
+            plan = dict(self.two_nights(sleeps=sleeps), trip={"travellers": heads})
+            self.assertEqual(found(plan, "sleeps"), expected, (heads, sleeps))
 
     def test_confirmation_date(self):
         self.assertEqual(found(self.two_nights(date="2026-11-10"), "booking"), [])
@@ -1462,6 +1761,94 @@ class Tickets(unittest.TestCase):
                 self.assertEqual(self.ticket(status=status, date=day), expected)
         self.assertEqual(self.ticket("required", status="booked", date="2026-11-13"), [vt.FAIL])
         self.assertEqual(self.ticket("required", status="booked"), [vt.UNKNOWN])
+
+    def timed(self, time, place="b", day=0, change=None, **item):
+        """A booking with a time. A is left at 08:00, B reached at 10:01, C at 07:36 on day 2."""
+        plan = clean_plan()
+        plan["bookings"] = [{"id": "k", "what": "Tour", "place": place, "status": "booked",
+                             "date": plan["days"][day]["date"], "time": time, **item}]
+        if change:
+            change(plan)
+        self.assertLessEqual({level for level, _ in found(plan, "booking")}, {vt.FAIL})
+        return [f["message"] for f in run(plan)["findings"] if f["check"] == "booking"]
+
+    def test_time_is_compared_with_the_stop(self):
+        def evening_show(plan):  # back at A at night
+            plan["days"][0]["stops"].append({"place": "a", "kind": "pass", "leg": {
+                "km": 150, "drive_min": 110, "source": "x"}})
+        def rest_day(plan):
+            plan["days"][0]["stops"] = plan["days"][0]["stops"][:1]
+        def closed(plan):
+            plan["days"][0]["stops"][1]["hours"] = "closed"
+        for args, expected in [
+                (("10:00", "a"), ["Tour: it is at 10:00, but the plan leaves at 08:00"]),
+                (("08:00", "a"), []), (("13:00", "a", 0, evening_show), []),
+                (("10:00", "a", 0, rest_day), []), (("10:01",), []),
+                (("10:00",), ["Tour: it is at 10:00, but the plan arrives at 10:01"]),
+                (("10:00", "b", 0, closed), []),
+                (("10:00", "b", 0, lambda p: p["days"][0]["stops"][1].update(be_by="11:00")), []),
+                (("10:00", "b", 0, lambda p: p["days"][0].pop("depart")), []),
+                (("10:30", "c", 1), []),
+                (("09:00", "c", 1), ["Tour: it is at 09:00, but the plan allows arriving until "
+                                     "10:00 (be_by)"])]:
+            with self.subTest(args):
+                self.assertEqual(self.timed(*args), expected)
+        self.assertEqual(self.timed("10:00", status="unbooked", book_by="2026-11-30"), [])
+        self.assertEqual(self.timed("10:00", what="Seaview Motel"), [])  # its check-in time
+
+    def test_time_after_the_plan_has_left(self):
+        def onward(kind="visit", dwell_min=60, leg=None, **stop):
+            """B from 10:01 to 11:01, and then on to A."""
+            def change(plan):
+                plan["days"][0]["stops"][1].update(kind=kind, dwell_min=dwell_min, **stop)
+                plan["days"][0]["stops"].append({"place": "a", "kind": "pass", "leg": {
+                    "km": 150, "drive_min": 110, "source": "x"} if leg is None else leg})
+                plan["days"][0]["stay"]["place"] = "a"
+            return change
+        def late_car(plan):  # collected at 23:45, and left at 00:30
+            plan["days"][0].update(depart="23:30")
+            plan["days"][0]["stops"][0]["dwell_min"] = 60
+        def landing(plan):
+            plan["days"][0]["stops"][0]["kind"] = "airport"
+        def sailing(**leg):
+            return onward("pass", be_by="13:00", hours=["13:00", "14:00"],
+                          leg={"km": 0, "drive_min": 90, "source": "x", **leg})
+        ferry = {"km": 0, "drive_min": 20, "source": "x", "mode": "ferry"}
+        left = "Tour: it is at {}, but the plan leaves at {}".format
+        open_until = "Tour: it is at {}, but the plan allows arriving until 13:00 (be_by)".format
+        for time, place, change, expected in [
+                ("16:00", "b", onward(), [left("16:00", "11:01")]), ("11:01", "b", onward(), []),
+                ("16:00", "b", None, []),  # dinner in the overnight town
+                ("10:00", "b", onward(be_by="11:00"), []),  # a timed entry may allow an hour
+                ("16:00", "b", onward(be_by="16:30"), [left("16:00", "11:01")]),
+                ("23:45", "a", late_car, []), ("07:00", "a", None, []),
+                ("10:00", "a", landing, [left("10:00", "08:00")]),
+                ("14:00", "b", sailing(mode="ferry"), []), ("14:00", "b", sailing(), []),
+                ("12:00", "b", sailing(mode="ferry"), [open_until("12:00")]),
+                ("16:30", "b", sailing(mode="ferry"), [left("16:30", "14:00")]),
+                ("12:00", "b", sailing(mode="ride"), [open_until("12:00")]),
+                ("12:00", "b", sailing(mode="ferry", km=None), []),  # not measured yet
+                ("10:00", "b", onward(be_by="11:00", leg=ferry), []),  # a visit, not the terminal
+                ("10:00", "b", onward(be_by="11:00", leg=dict(ferry, mode="ride")), []),
+                ("14:00", "b", onward("airport", 20), []),  # someone else's flight
+                ("14:00", "b", onward("airport", 20, be_by="13:00"), []),
+                ("12:30", "b", onward("airport", 20, be_by="13:00"), [open_until("12:30")])]:
+            with self.subTest(time=time, expected=expected):
+                self.assertEqual(self.timed(time, place, 0, change), expected)
+
+    def test_moved_time_needs_the_travellers_word(self):
+        old, new = clean_plan(), clean_plan()
+        old["bookings"] = [{"id": "k", "what": "Tour", "place": "b", "status": "booked",
+                            "date": "2026-11-10", "time": "10:00"}]
+        new["bookings"] = [{**old["bookings"][0], "time": "14:00"}]
+        accepted, reasons, _ = gate(old, new)
+        self.assertFalse(accepted)
+        self.assertIn("moves booking k 10:00 -> 14:00", reasons[0])
+        self.assertTrue(gate(old, new, dropped=["k"])[0])
+
+    def test_unconfirmed_payment_of_a_booking(self):
+        for paid, expected in [("pending", [vt.WARN]), (True, []), (False, []), (None, [])]:
+            self.assertEqual(self.ticket(status="booked", date="2026-11-10", paid=paid), expected)
 
     def test_ticket_for_a_dropped_stop(self):
         self.assertEqual(self.ticket(status="booked", place="museum"), [vt.WARN])
@@ -1649,6 +2036,18 @@ class ConstraintParams(unittest.TestCase):
                                  ([{"what": "car", "cost": 1, "currency": "USD"}], vt.UNKNOWN)]:
             plan["extra_costs"] = extras
             self.assertEqual(self.check(plan, "max_budget", amount=500, currency="AUD"), expected)
+        plan["extra_costs"] = [{"what": "car", "cost": 300}]
+        for row, expected in [
+                ({"cost": 100}, "PASS"), ({"cost": 101}, vt.FAIL), ({"cost": 0}, "PASS"),
+                ({}, vt.UNKNOWN),
+                ({"cost": 101, "status": "unbooked", "book_by": "2026-11-30"}, vt.FAIL),
+                ({"status": "unbooked", "book_by": "2026-11-30"}, "PASS"),
+                ({"cost": 101, "status": "cancelled"}, "PASS"),
+                ({"cost": 101, "what": "Seaview Motel"}, "PASS"),  # the stay's own room
+                ({"cost": 1, "currency": "USD"}, vt.UNKNOWN)]:
+            plan["bookings"] = [{"what": "Tour", "place": "b", "status": "booked", **row}]
+            self.assertEqual(self.check(plan, "max_budget", amount=500, currency="AUD"), expected,
+                             row)
         plan["days"][0]["stay"]["currency"] = "USD"
         self.assertEqual(self.check(plan, "max_nightly_cost", amount=350, currency="AUD"),
                          vt.UNKNOWN)
@@ -1684,6 +2083,11 @@ class Names(unittest.TestCase):
         self.assertNotIn("x_mine", message)
         self.assertNotIn("pace", message)
 
+    def test_field_nobody_reads_can_have_any_type(self):
+        (level, message), = self.fields(
+            lambda p: p["days"][0]["stops"][1].update(closed=["Mon"], cost="free"))
+        self.assertEqual((level, "stops.closed, stops.cost" in message), (vt.WARN, True))
+
     def test_harmless_extras_are_quiet(self):
         self.assertEqual(self.fields(lambda p: p["vehicle"].update(drivers=2)), [])
 
@@ -1691,6 +2095,219 @@ class Names(unittest.TestCase):
         for kind in ("sight", "Visit", None):
             found_ = self.fields(lambda p: p["days"][0]["stops"][1].update(kind=kind))
             self.assertEqual([level for level, _ in found_], [vt.UNKNOWN])
+
+
+class UnderWay(unittest.TestCase):
+    """Days before today are done, once the trip has started."""
+
+    def plan(self):
+        """Out to B, a day around it and two more, each with 150 km."""
+        plan = clean_plan()
+        plan["days"][0]["stops"][1].update(refuel=True)
+        loop = {"depart": "08:00", "stay": dict(plan["days"][0]["stay"]), "stops": [
+            {"place": "b", "kind": "start"},
+            {"place": "a", "kind": "visit", "dwell_min": 30, "hours": "always", "booking": "none",
+             "leg": {"km": 150, "drive_min": 110, "source": "x"}},
+            {"place": "b", "kind": "overnight", "refuel": True, "hours": "always",
+             "leg": {"km": 150, "drive_min": 110, "source": "x"}}]}
+        plan["days"][1:1] = [dict(copy.deepcopy(loop), date=f"2026-11-{day}") for day in (11, 12)]
+        plan["days"][3]["date"] = "2026-11-13"
+        return plan
+
+    def on(self, plan, day):
+        return vt.Checker(plan, date(2026, 11, day)).run()
+
+    def test_only_while_the_trip_lasts(self):
+        plan = self.plan()
+        plan["days"][0]["stay"]["check_in_until"] = "09:00"
+        for day, done, late in [(9, 0, True), (10, 0, True), (11, 1, False), (13, 3, False),
+                                (14, 0, True)]:
+            result = self.on(plan, day)
+            self.assertEqual((result["days_done"], has(result, vt.FAIL, "check_in")), (done, late))
+
+    def test_trip_level_lists_start_today(self):
+        plan = self.plan()
+        plan["hard_constraints"] = [
+            {"id": "km", "nl": "x", "type": "max_daily_km", "params": {"km": 200}},
+            {"id": "tag", "nl": "x", "type": "avoid_tag", "params": {"tag": "cave"}},
+            {"id": "off", "nl": "x", "type": "no_visits_on", "params": {"date": "2026-11-12"}},
+            {"id": "see", "nl": "x", "type": "must_visit", "params": {"place": "a"}}]
+        plan["places"]["a"]["tags"] = ["cave"]
+        for stop in (stop for day in plan["days"][1:3] for stop in day["stops"][1:]):
+            stop["leg"].update(via=["95 (44 km)"], drive_min=125, ferry_min=5)
+        plan["days"][1]["stops"][1]["hours"] = ["08:00", "17:00"]
+        before, after = self.on(plan, 12), self.on(plan, 13)
+        def status(result):
+            return {c["id"]: c["status"] for c in result["constraints"]}
+        self.assertEqual(status(before), {"km": vt.FAIL, "tag": vt.FAIL, "off": vt.FAIL,
+                                          "see": "PASS"})
+        self.assertEqual(status(after), dict.fromkeys(("km", "tag", "off", "see"), "PASS"))
+        self.assertEqual({f["check"] for f in before["findings"]} & {"ferry", "roads", "hours"},
+                         {"ferry", "roads"})
+        self.assertEqual({f["check"] for f in after["findings"]} & {"ferry", "roads", "hours"},
+                         set())
+        self.assertEqual([result["metrics"]["longest_day_drive_min"]
+                          for result in (before, after)], [240, 115])
+        self.assertEqual(before["metrics"]["total_km"], after["metrics"]["total_km"])
+
+    def test_question_about_a_place_is_asked_again(self):
+        plan = self.plan()
+        del plan["places"]["b"]["lat"]
+        self.assertEqual([(f["check"], f["day"]) for f in self.on(plan, 11)["findings"]
+                          if f["level"] == vt.UNKNOWN], [("daylight", 2)])
+
+    def test_bookings_that_are_over(self):
+        plan = self.plan()
+        plan["places"]["m"] = dict(plan["places"]["a"], name="M")
+        plan["days"][0]["stops"].insert(1, {"place": "m", "kind": "pass", "leg": {
+            "km": 1, "drive_min": 1, "source": "x"}})
+        for place, day, today, expected in [
+                ("m", "2026-11-10", 10, 1), ("m", "2026-11-10", 11, 0), ("b", "2026-11-09", 11, 1),
+                ("m", "2026-11-11", 11, 1), ("m", "2026-11-12", 11, 1), ("m", None, 11, 1)]:
+            plan["bookings"] = [{"id": "k", "what": "Tour", "place": place, "date": day,
+                                 "status": "unbooked", "book_by": "2026-11-01"}]
+            count = sum(f["check"] == "book_by" for f in self.on(plan, today)["findings"])
+            self.assertEqual(count, expected, (place, day, today))
+
+    def test_used_ticket_with_the_days_done_given(self):
+        plan = clean_plan()
+        plan["bookings"] = [{"id": "k", "what": "Tour", "place": "a", "status": "booked",
+                             "date": "2026-11-09"}]
+        plan["days"][0]["stops"][0]["kind"] = "visit"
+        for done, expected in [(0, [(vt.FAIL, "k")]), (1, [])]:
+            checker = vt.Checker(plan, date.min)  # as choose_nights.py does
+            checker.days_done = done
+            self.assertEqual([(f["level"], f["where"]) for f in checker.run()["findings"]
+                              if f["item"] == "k"], expected)
+
+    def test_fuel_counts_every_day(self):
+        plan = self.plan()  # usable range 280 km
+        for day in plan["days"]:
+            for stop in day["stops"]:
+                stop.pop("refuel", None)
+        def fuel():
+            return [(f["level"], f["day"]) for f in self.on(plan, 12)["findings"]
+                    if f["check"] == "fuel"]
+        self.assertEqual(fuel(), [(vt.FAIL, 3)])  # dry since day 2, and still not refuelled
+        plan["days"][2]["fuel_left_km"] = 350
+        self.assertEqual(fuel(), [(vt.FAIL, 3)])
+        plan["days"][2]["stops"][1].update(kind="pass", refuel=True)
+        self.assertEqual(fuel(), [(vt.FAIL, 4)])
+        plan["days"][3]["stops"][0].update(refuel=True, hours="always")
+        self.assertEqual(fuel(), [])
+        plan["days"][1]["stops"][1]["leg"] = {}  # nobody knows how far that was
+        self.assertEqual(fuel(), [])
+        del plan["days"][2]["fuel_left_km"]
+        self.assertEqual(fuel(), [(vt.UNKNOWN, 3)])
+
+    def test_gate_measures_what_is_left(self):
+        old = self.plan()
+        old["days"][1]["stops"][1]["leg"]["drive_min"] = 130  # the longest day, and it is over
+        new = copy.deepcopy(old)
+        new["days"][2]["stops"][1]["leg"]["drive_min"] = 107
+        for day, expected in [(11, False), (12, True)]:
+            results = [(plan, self.on(plan, day)) for plan in (old, new)]
+            self.assertIs(vt.compare(*results)[0], expected, day)
+
+
+class Backups(unittest.TestCase):
+    def check(self, backup=None, today=TODAY, plan=None, **item):
+        """The findings and the result for a plan with one backup plan next to it."""
+        plan = plan or clean_plan()
+        plan["contingencies"] = ["a loose note", {"risk": "Pass closed", **item}]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in (("trip.json", plan), ("b.json", backup)):
+                if content is not None:
+                    with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                        json.dump(content, handle)
+            _, result = vt.evaluate(os.path.join(tmp, "trip.json"), today)
+        self.assertNotIn(tmp, json.dumps(result))
+        return [(f["level"], f["message"]) for f in result["findings"]
+                if f["check"] == "backup"], result
+
+    def test_backup_file_is_checked(self):
+        late, unsure = clean_plan(), clean_plan()
+        late["days"][0]["depart"] = "19:00"
+        unsure["facts"][0]["status"] = "unverified"
+        late["contingencies"] = [{"plan_file": "b.json"}]  # its own backups don't count
+        for backup, level, text, verdict in [
+                (clean_plan(), None, "", "PASS"),
+                (late, vt.WARN, "backup plan b.json fails: B: arrives 21:01, sunset 19:52, limit "
+                 "is 30 min before sunset and 1 more", "FAIL"),
+                (unsure, vt.WARN, "backup plan b.json leaves open: not verified: x", "UNVERIFIED"),
+                (None, vt.UNKNOWN, "b.json can't be read", None),
+                ({"days": []}, vt.UNKNOWN, "b.json can't be read", None)]:
+            findings, result = self.check(backup, plan_file="b.json")
+            with self.subTest(text):
+                self.assertEqual([f[0] for f in findings], [level] if level else [])
+                self.assertTrue(all(message.endswith(text) for _, message in findings), findings)
+                self.assertEqual(result["backups"],
+                                 [{"index": 1, "file": "b.json", "verdict": verdict}])
+
+    def test_open_items_of_the_plan_itself_are_not_repeated(self):
+        plan, backup = clean_plan(), clean_plan()
+        for each in (plan, backup):
+            each["facts"][0]["status"] = "unverified"
+            del each["days"][0]["stay"]["check_in_until"]
+        findings, result = self.check(backup, plan=plan, plan_file="b.json")
+        self.assertEqual((findings, result["backups"][0]["verdict"]), ([], "UNVERIFIED"))
+        backup["days"][0]["stops"][1]["kind"] = "visit"
+        del backup["places"]["b"]["name"]
+        (level, message), = self.check(backup, plan=plan, plan_file="b.json")[0]
+        self.assertEqual((level, message), (vt.WARN, "backup plan b.json leaves open: b: no time "
+                                            "allowed for this stop (dwell_min) and 2 more"))
+
+    def test_open_item_about_no_place_in_particular(self):
+        def unsure_pump(name):
+            plan = clean_plan()
+            plan["vehicle"]["range_km"] = 320
+            plan["places"]["b"]["name"] = name
+            del plan["days"][0]["stops"][1]["hours"]
+            return plan
+        self.assertEqual(self.check(unsure_pump("B"), plan=unsure_pump("B"),
+                                    plan_file="b.json")[0], [])
+        (level, message), = self.check(unsure_pump("Z"), plan=unsure_pump("B"),
+                                       plan_file="b.json")[0]
+        self.assertEqual((level, "leaves open: pump hours" in message, ": Z; " in message),
+                         (vt.WARN, True, True), message)
+
+    def test_plan_is_no_backup_of_itself(self):
+        for name in ("trip.json", "./trip.json"):
+            findings, result = self.check(plan_file=name)
+            self.assertEqual(findings, [(vt.UNKNOWN, "plan_file is this plan itself")])
+            self.assertEqual(result["backups"], [{"index": 1, "file": name, "verdict": None}])
+
+    def test_gate_sees_a_repaired_backup(self):
+        plan = dict(clean_plan(), contingencies=[{"risk": "Pass closed", "plan_file": "b.json"}])
+        late, unsure = clean_plan(), clean_plan()
+        late["days"][0]["depart"] = "19:00"
+        unsure["facts"][0]["status"] = "unverified"
+        failing, unverified = ((plan, self.check(backup, plan_file="b.json")[1])
+                               for backup in (late, unsure))
+        self.assertEqual(vt.compare(failing, unverified),
+                         (True, ["reduces WARN backup at Pass closed"], []))
+        accepted, _, (worse,) = vt.compare(unverified, failing)
+        self.assertFalse(accepted)
+        self.assertIn("increases WARN backup at Pass closed: backup plan b.json fails: ", worse)
+        gone = self.check()[1]
+        for items, expected in [([], False), ([{"risk": "Pass closed"}], False),
+                                ([{"risk": "Pass closed", "plan_file": "b2.json"}], True)]:
+            accepted, reasons, _ = vt.compare(failing, (dict(plan, contingencies=items), gone))
+            self.assertEqual((accepted, "no longer checked: Pass closed (backup)" in reasons),
+                             (expected, not expected), items)
+        self.assertTrue(vt.compare(failing, (dict(plan, contingencies=5), gone),
+                                   user_requested=True)[0])
+
+    def test_date_to_decide_by(self):
+        for decide_by, expected in [("2026-11-03", [vt.WARN]), ("2026-11-04", []),
+                                    ("the evening before", []), (None, [])]:
+            findings, result = self.check(decide_by=decide_by)
+            self.assertEqual([level for level, _ in findings], expected, decide_by)
+            self.assertEqual(result["backups"], [])
+
+    def test_bad_file_name(self):
+        with self.assertRaisesRegex(vt.PlanError, r"contingencies\[1\]: plan_file"):
+            self.check(plan_file=5)
 
 
 class Result(unittest.TestCase):
@@ -1761,6 +2378,13 @@ class Helpers(unittest.TestCase):
             for n, params in enumerate([{"brand": ["IHG", "Accor"]}, {"brand": 5}, None])]
         self.assertEqual(vt.brands_of(plan), ["Accor", "IHG"])
 
+    def test_check_coordinates(self):
+        vt.check_coordinates("a", {"lat": -90, "lon": 180})
+        vt.check_coordinates("a", {})
+        for key, value in [("lat", "-38.14"), ("lat", 90.1), ("lon", -180.1), ("lon", True)]:
+            with self.assertRaisesRegex(vt.PlanError, f"place gee: {key}"):
+                vt.check_coordinates("gee", {"lat": 1, "lon": 1, key: value})
+
     def test_is_session(self):
         for hours, dwell, expected in [(["10:40", "11:25"], 45, True), ("always", 45, False),
                                        (["23:30", "00:15"], 45, True),
@@ -1807,6 +2431,42 @@ class CommandLine(unittest.TestCase):
                             ("WARN", "[booking] D1 stay: Seaview Motel: booked, but payment is not "
                              "confirmed")]:
             self.assertIn(f"\n{level}\n   {line}\n", out)
+
+    def test_done_days_and_other_modes_are_printed(self):
+        plan = clean_plan()
+        plan["days"][1]["stops"][1]["leg"]["mode"] = "ferry"
+        out = self.call(plan, "--today", "2026-11-11")[1]
+        self.assertIn("\nD1 is done and was not checked\n", out)
+        self.assertRegex(out, r"C  ferry\n")
+        plan["days"][1]["stops"][1]["place"] = "b"
+        plan["days"].append(dict(copy.deepcopy(plan["days"][0]), date="2026-11-12"))
+        self.assertIn("\nD1-D2 are done and were not checked\n",
+                      self.call(plan, "--today", "2026-11-12")[1])
+
+    def test_sunset_is_printed(self):
+        plan = clean_plan()
+        plan["days"][0]["depart"] = "17:15"
+        out = self.call(plan)[1]
+        self.assertIn("tightest sunset margin 7 min (to the limit, 30 min before sunset)\n", out)
+        self.assertIn("\nD1 2026-11-10: 150 km, 1h50 driving, sunset 19:52\n", out)
+        plan["rules"] = {"sunset_buffer_min": 0}
+        self.assertIn("margin 37 min (to the limit, 0 min before sunset)\n", self.call(plan)[1])
+        for place in plan["places"].values():
+            del place["lat"]
+        out = self.call(plan)[1]
+        self.assertIn("tightest sunset margin unknown\n", out)
+        self.assertIn("\nD1 2026-11-10: 150 km, 1h50 driving\n", out)
+
+    def test_plan_is_no_baseline_of_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "trip.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(clean_plan(), handle)
+            argv = ["verify_trip.py", path, "--baseline", os.path.join(tmp, ".", "trip.json")]
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err):
+                self.assertEqual(vt.main(), 3)
+        self.assertIn("--baseline is the plan itself", err.getvalue())
 
     def test_changed_rules_are_printed(self):
         plan = clean_plan()
@@ -1902,6 +2562,10 @@ class InvalidPlans(unittest.TestCase):
                 (lambda p: p["days"][0], "depart", "8am"),
                 (lambda p: p["rules"], "sunset_buffer_min", "60"),
                 (lambda p: p["rules"], "no_drive_after_sunset", 0),
+                (leg, "mode", "flight"), (leg, "closed", True), (leg, "via", [939]),
+                (leg, "ferry_min", "45"), (lambda p: p["days"][0], "fuel_left_km", -1),
+                (stay, "check_in_from", "3pm"), (stay, "sleeps", "two"),
+                (lambda p: p["bookings"][0], "time", "noon"),
                 (lambda p: p["bookings"][0], "status", "confirmed")]:
             plan = dict(clean_plan(), rules={}, bookings=[{"id": "k", "what": "x",
                                                            "status": "walk_up"}])

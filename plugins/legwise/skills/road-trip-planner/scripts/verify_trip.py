@@ -15,6 +15,7 @@ See references/plan-format.md for the file format.
 import argparse
 import json
 import math
+import os
 import re
 import shlex
 import sys
@@ -58,7 +59,8 @@ GATE_METRICS = (
 )
 GATE_STEP = 5  # the smallest change of a finding's amount that counts: minutes, km or money
 COUNTED = ("min_nights_brand", "no_visits_on", "avoid_tag")  # here the amount is a number of things
-TIMED_CHECKS = ("daylight", "hours", "be_by", "check_in", "rest", "fuel")  # silent without a leg
+# Silent without a leg.
+TIMED_CHECKS = ("daylight", "hours", "be_by", "check_in", "rest", "fuel", "closed_road")
 
 GENERIC = (r"(motels?|hotels?|hostels?|apartments?|airbnb|cabins?|campsites?|campgrounds?|"
            r"caravan parks?|b&bs?|guest ?houses?|accommodation|lodging)")
@@ -79,30 +81,37 @@ BOOKING_RULES = ("none", "walk_up", "recommended", "required")
 BOOKING_STATUS = ("unbooked", "pending", "booked", "walk_up", "cancelled")
 HELD = ("booked", "pending")
 STAY_STATUS = ("booked", "held", "unbooked", "walk_up", "cancelled")
+MODES = ("drive", "ferry", "walk", "ride")
+ROUTED = "OSRM demo server"  # a leg whose source starts with this came from route_legs.py
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
-NUMBERS = {"km", "drive_min", "dwell_min", "cost", "claimed_km", "range_km"}
+NUMBERS = {"km", "drive_min", "dwell_min", "cost", "claimed_km", "claimed_drive_min", "range_km",
+           "fuel_left_km", "ferry_min", "off_road_km", "sleeps"}
 FLAGS = {"refuel", "night_ok"}
-TEXTS = {"name", "place"}
-TEXT_LISTS = {"tags", "closed_on", "hotel_brands"}
+TEXTS = {"name", "place", "ferry", "closed", "time", "topic"}
+TEXT_LISTS = {"tags", "closed_on", "hotel_brands", "via"}
 FIELDS = {
     "plan": {"trip", "vehicle", "rules", "places", "preferences", "hard_constraints", "facts",
              "days", "bookings", "extra_costs", "overnight_candidates", "contingencies", "prep",
              "report"},
     "rules": set(DEFAULT_RULES),
     "vehicle": {"type", "range_km"},
-    "places": {"name", "tz", "lat", "lon", "query", "tags", "label"},
+    "places": {"name", "tz", "lat", "lon", "query", "tags", "label", "matched", "geocoded_from"},
     "preferences": {"hotel_brands"},
-    "facts": {"id", "claim", "status", "source", "checked"},
-    "bookings": {"id", "what", "place", "date", "status", "book_by", "ref", "source", "cancel"},
+    "facts": {"id", "claim", "status", "source", "checked", "topic"},
+    "bookings": {"id", "what", "place", "date", "time", "status", "book_by", "ref", "source",
+                 "cancel", "cost", "currency", "paid"},
     "extra_costs": {"what", "cost", "currency"},
     "hard_constraints": {"id", "nl", "type", "params", "confirmed"},
-    "days": {"date", "depart", "claimed_km", "stops", "stay", "title", "intro", "tips"},
+    "days": {"date", "depart", "claimed_km", "claimed_drive_min", "fuel_left_km", "stops", "stay",
+             "title", "intro", "tips"},
     "stops": {"place", "kind", "dwell_min", "hours", "hours_for", "closed_on", "last_entry",
               "refuel", "be_by", "fixed", "booking", "note", "short", "leg"},
-    "leg": {"km", "drive_min", "source", "night_ok", "from", "to"},
-    "stay": {"name", "place", "status", "date", "check_in_until", "source", "brand",
-             "brand_note", "cost", "currency", "room", "ref", "paid", "cancel", "book_by"},
+    "leg": {"km", "drive_min", "source", "night_ok", "from", "to", "mode", "via", "ferry_min",
+            "ferry", "off_road_km", "closed"},
+    "stay": {"name", "place", "status", "date", "check_in_from", "check_in_until",
+             "check_out_by", "source", "brand", "brand_note", "cost", "currency", "room", "sleeps",
+             "ref", "paid", "due_on_arrival", "cancel", "book_by"},
 }
 # Names a writer may use for a field, too far apart for spelling to match them.
 ALIASES = {"arrive_by": "be_by", "be_before": "be_by", "duration_min": "dwell_min",
@@ -154,6 +163,12 @@ def sun_angle(day, lat):
                     - math.tan(phi) * math.tan(decl))
 
 
+def utc_offset(day, tz):
+    """Hours that clocks in tz are ahead of UTC at noon."""
+    noon = datetime(day.year, day.month, day.day, 12, tzinfo=tz)
+    return noon.utcoffset().total_seconds() / 3600
+
+
 def sun_times_utc(day, lat, lon, tz=None):
     """NOAA approximation of (sunrise, sunset) in UTC for a local calendar day.
 
@@ -161,8 +176,7 @@ def sun_times_utc(day, lat, lon, tz=None):
     right date where clocks run a day ahead of the longitude, such as in Samoa.
     """
     if tz is not None:
-        offset = datetime(day.year, day.month, day.day, 12, tzinfo=tz).utcoffset()
-        day -= timedelta(days=round((offset.total_seconds() / 3600 - lon / 15) / 24))
+        day -= timedelta(days=round((utc_offset(day, tz) - lon / 15) / 24))
     eqtime, cos_ha = sun_angle(day, lat)
     if abs(cos_ha) > 1:
         return None, None
@@ -244,10 +258,9 @@ def is_texts(value):
         isinstance(item, str) for item in as_list(value))
 
 
-def places_where(plan, test, nights=False):
-    """How many stops, or nights, pass the test at each place where one does."""
-    return Counter(item.get("place") for day in plan["days"] for item in (
-        filter(None, [day.get("stay")]) if nights else day["stops"]) if test(item))
+def places_where(plan, test):
+    """How many stops pass the test at each place where one does."""
+    return Counter(stop["place"] for day in plan["days"] for stop in day["stops"] if test(stop))
 
 
 def rules_of(plan):
@@ -299,14 +312,54 @@ def is_session(stop):
     return (h2 * 60 + m2 - h1 * 60 - m1) % 1440 == stop.get("dwell_min")
 
 
+def backups_of(plan):
+    """(index, name, item) of each contingency. Older plans hold loose notes there too."""
+    items = plan.get("contingencies")
+    for index, item in enumerate(items if isinstance(items, list) else []):
+        if isinstance(item, dict):
+            yield index, str(item.get("risk") or item.get("plan_file") or "backup"), item
+
+
+def leg_mode(leg):
+    """How a leg is travelled. `km` 0 with minutes is a ferry, unless the leg says otherwise."""
+    if leg.get("mode"):
+        return leg["mode"]
+    ferry = leg.get("km") == 0 and leg.get("drive_min") and leg.get("ferry_min") is None
+    return "ferry" if ferry else "drive"
+
+
+def driven(leg):
+    """The (km, minutes) of a leg that somebody drives: none on a ferry, on foot or on a ride."""
+    if leg_mode(leg) != "drive":
+        return 0, 0
+    return leg.get("km") or 0, max(0, (leg.get("drive_min") or 0) - (leg.get("ferry_min") or 0))
+
+
+def roads_of(legs):
+    """The roads of these legs in driving order, each once and without its distance."""
+    return list(dict.fromkeys(re.sub(r" \(\d+ km\)$", "", road)
+                              for leg in legs for road in as_list(leg.get("via"))))
+
+
+def check_coordinates(pid, place):
+    """Stop on coordinates that are no numbers on the globe. They may be missing."""
+    for key, limit in (("lat", 90), ("lon", 180)):
+        value = place.get(key)
+        if value is not None and not (kind_of(value) == "number" and abs(value) <= limit):
+            raise PlanError(f"place {pid}: {key} must be a number from -{limit} to {limit}, "
+                            f"got {value!r}")
+
+
 def fmt_min(minutes):
     return f"{int(minutes) // 60}h{int(minutes) % 60:02d}"
 
 
 class Checker:
-    def __init__(self, plan, today):
+    def __init__(self, plan, today, path=None):
         self.plan = plan
         self.today = today
+        self.path = path  # the plan file, with its backup plans beside it. None: don't check them
+        self.days_done = 0  # days before today, once the trip is under way
         self.rules = rules_of(plan)
         self.places = plan.get("places") or {}
         self.findings = []
@@ -317,21 +370,32 @@ class Checker:
         self.stop_days = {}  # place id -> dates it is a stop
         self.misnamed = {}  # field nobody reads -> the known name it resembles, or None
         self.no_coordinates = set()
+        self.backups = []
         self.night = []  # drives in a row that need night_ok: (spot, minutes, problems)
 
     def add(self, level, check, spot, message, item=None, amount=None):
         """Record a finding. amount says how far over the limit, so an edit can be compared."""
+        if self.is_done(spot.day):
+            return
         self.findings.append(
             {"level": level, "check": check, "where": spot.where, "message": message,
              "day": spot.day, "place": spot.place, "item": item,
              "amount": None if amount is None else round(amount, 1)})
 
+    def is_done(self, day_no):
+        """True for a day before today, once the trip is under way."""
+        return day_no is not None and day_no <= self.days_done
+
     def run(self):
         self.validate()
+        if self.dates[0] < self.today <= self.dates[-1]:
+            self.days_done = next(n for n, day in enumerate(self.dates) if day >= self.today)
         self.check_fields()
         self.check_sequence()
+        self.check_time_zones()
         for day_no, day in enumerate(self.plan["days"], 1):
             self.days.append(self.simulate_day(day_no, day))
+        self.check_roads()
         self.check_rest()
         self.check_hours_dates()
         self.check_fuel()
@@ -342,6 +406,7 @@ class Checker:
         self.check_facts()
         self.check_bookings()
         self.check_constraints()
+        self.check_backups()
         return self.result()
 
     def validate(self):
@@ -368,6 +433,8 @@ class Checker:
             for item in plan.get(name) or []:
                 self.scan(name, item, name)
         for item in plan.get("bookings") or []:
+            if item.get("time"):
+                parse_hhmm(item["time"], f"booking {item_id(item)} time")
             if item.get("status") is not None and item["status"] not in BOOKING_STATUS:
                 raise PlanError(f"booking {item.get('id')}: status must be one of "
                                 f"{sorted(BOOKING_STATUS)}, got {item['status']!r}")
@@ -386,7 +453,9 @@ class Checker:
         """Stop on a value no check can use, and collect the names nobody reads."""
         if not isinstance(block, dict):
             raise PlanError(f"{where}: expected an object, got {block!r}")
+        known = FIELDS[kind]
         for key, value in block.items():
+            value = value if key in known else None  # what nobody reads can have any type
             if key in NUMBERS and value is not None and not is_number(value):
                 raise PlanError(f"{where}: {key} must be a number of 0 or more, got {value!r}")
             if key in FLAGS and value is not None and not isinstance(value, bool):
@@ -395,7 +464,6 @@ class Checker:
                 raise PlanError(f"{where}: {key} must be text, got {value!r}")
             if key in TEXT_LISTS and not is_texts(value):
                 raise PlanError(f"{where}: {key} must be text or a list of texts, got {value!r}")
-            known = FIELDS[kind]
             if key in known or key.startswith("x_"):
                 continue
             near = ALIASES.get(key) if ALIASES.get(key) in known else None
@@ -417,11 +485,7 @@ class Checker:
                                 "pip install tzdata") from exc
             raise PlanError(
                 f"place {pid}: invalid or missing tz {place.get('tz')!r}") from exc
-        for key, limit in (("lat", 90), ("lon", 180)):
-            value = place.get(key)
-            if value is not None and not (kind_of(value) == "number" and abs(value) <= limit):
-                raise PlanError(f"place {pid}: {key} must be a number from -{limit} to {limit}, "
-                                f"got {value!r}")
+        check_coordinates(pid, place)
 
     def validate_day(self, day_no, day):
         tag = f"D{day_no}"
@@ -436,7 +500,11 @@ class Checker:
             self.scan("stops", stop, f"{tag} stop")
             if stop.get("place") not in self.places:
                 raise PlanError(f"{tag}: stop uses undefined place {stop.get('place')!r}")
-            self.scan("leg", stop.get("leg") or {}, f"{tag} {self.name(stop['place'])} leg")
+            leg, where = stop.get("leg") or {}, f"{tag} {self.name(stop['place'])} leg"
+            self.scan("leg", leg, where)
+            if leg.get("mode") is not None and leg["mode"] not in MODES:
+                raise PlanError(f"{where}: mode must be one of {sorted(MODES)}, "
+                                f"got {leg['mode']!r}")
             self.stop_days.setdefault(stop["place"], set()).add(day_date)
         stay = day.get("stay") or {}
         self.scan("stay", stay, f"{tag} stay")
@@ -456,6 +524,10 @@ class Checker:
             for index, stop in enumerate(day["stops"]):
                 yield day_no, index, stop
 
+    def ahead(self):
+        """Every stop from today on, once the trip is under way."""
+        return (item for item in self.walk() if not self.is_done(item[0]))
+
     def check_fields(self):
         if self.misnamed:
             names = [f"{key} (did you mean {near}?)" if near else key
@@ -463,7 +535,7 @@ class Checker:
             self.add(WARN, "fields", TRIP, "names the checker doesn't know, so it ignored them: "
                      + ", ".join(names))
         odd = [f"{self.spot(day_no, stop['place']).where} ({stop.get('kind') or 'no kind'})"
-               for day_no, _, stop in self.walk() if stop.get("kind") not in STOP_KINDS]
+               for day_no, _, stop in self.ahead() if stop.get("kind") not in STOP_KINDS]
         if odd:
             self.add(UNKNOWN, "fields", TRIP,
                      f"stop kind must be one of {', '.join(sorted(STOP_KINDS))}, so opening hours, "
@@ -484,13 +556,24 @@ class Checker:
                          f"starts at {self.name(start)} but D{prev_no} ended at "
                          f"{self.name(end)}")
 
+    def check_time_zones(self):
+        """Swapped or foreign coordinates give the sunset of another place."""
+        for pid, place in self.places.items():
+            if place.get("lon") is None:
+                continue
+            gap = place["lon"] / 15 - utc_offset(self.dates[0], self.tz[pid])
+            if abs((gap + 12) % 24 - 12) > 3.5:
+                self.add(UNKNOWN, "tz", Spot(self.name(pid), None, pid), "coordinates don't match "
+                         "the time zone; latitude and longitude may be swapped, or it is the "
+                         "wrong place")
+
     def simulate_day(self, day_no, day):
         """Time one day. The clock runs in UTC, so a change of clocks on the way is counted."""
         tag = Spot(f"D{day_no}", day_no, None)
         day_date = self.dates[day_no - 1]
         summary = {"day": day_no, "date": day["date"], "km": 0.0, "drive_min": 0.0,
                    "km_complete": True, "timed": True, "stops": [],
-                   "sunset_slack_min": None}
+                   "sunset_slack_min": None, "sunset": None}
         clock = None
         if day.get("depart"):
             clock = at(day_date, day["depart"], self.tz[day["stops"][0]["place"]],
@@ -516,24 +599,33 @@ class Checker:
             if arrival is not None:
                 row["arrive"] = hhmm(arrival, tz)
                 row["arrive_utc"] = arrival.isoformat()
-                row["leave"] = hhmm(clock, tz)
+                row["leave"], row["leave_utc"] = hhmm(clock, tz), clock.isoformat()
             summary["stops"].append(row)
             prev = pid
         self.end_night_run()
 
-        claimed = day.get("claimed_km")
-        if claimed and summary["km_complete"]:
-            diff = abs(summary["km"] - claimed) / claimed * 100
+        for name, unit in (("km", "km"), ("drive_min", "min")):
+            claimed, routed = day.get(f"claimed_{name}"), summary[name]
+            if not claimed or not summary["km_complete"] or name != "km" and routed < claimed:
+                continue  # more time than the router needs is margin
+            diff, note = abs(routed - claimed) / claimed * 100, ""
+            if routed < claimed:
+                roads = roads_of(stop.get("leg") or {} for stop in day["stops"][1:])
+                note = ((" via " + ", ".join(roads) if roads else "") + ": the router may have "
+                        "taken another road, so check that before calling the source wrong")
             if diff > self.rules["claimed_km_tolerance_pct"]:
-                self.add(WARN, "claimed_km", tag,
-                         f"source itinerary says {claimed} km, routed legs total "
-                         f"{summary['km']:.0f} km ({diff:.0f}% apart)")
+                self.add(WARN, f"claimed_{name}", tag, f"source itinerary says {claimed} {unit}, "
+                         f"routed legs total {routed:.0f} {unit} ({diff:.0f}% apart){note}")
         return summary
 
     def drive_leg(self, stop, prev, day_date, spot, summary, row, clock):
         """Add the leg from the place prev to this stop. Returns the arrival, or None."""
         leg = stop.get("leg") or {}
         km, minutes = leg.get("km"), leg.get("drive_min")
+        if leg.get("closed"):
+            shut = {"drive": "road is closed", "walk": "walk is closed"}.get(
+                leg_mode(leg), f"{leg_mode(leg)} isn't running")
+            self.add(FAIL, "closed_road", spot, f"this {shut}: {leg['closed']}")
         if km is None or minutes is None:
             self.add(UNKNOWN, "leg", spot, "leg has no distance or drive time")
             summary["km_complete"] = False
@@ -542,22 +634,25 @@ class Checker:
         if not leg.get("source"):
             self.add(UNKNOWN, "grounding", spot, "leg numbers have no source")
         self.check_leg(leg, prev, spot)
-        row["leg_km"] = km
-        row["leg_min"] = minutes
-        summary["km"] += km
-        summary["drive_min"] += minutes
+        own_km, driving = driven(leg)
+        row.update(leg_km=km, leg_min=minutes, mode=leg_mode(leg))
+        summary["km"] += own_km
+        summary["drive_min"] += driving
         if clock is None:
             return None
-        arrival = clock + timedelta(minutes=minutes * (1 + self.rules["drive_buffer_pct"] / 100))
-        self.check_daylight(leg, prev, clock, arrival, day_date, spot, summary)
+        arrival = clock + timedelta(
+            minutes=minutes + driving * self.rules["drive_buffer_pct"] / 100)
+        if row["mode"] == "drive":
+            self.check_daylight(leg, prev, clock, arrival, day_date, spot, summary)
         return arrival
 
     def check_leg(self, leg, prev, spot):
         """Numbers that cannot belong to this drive, most often left over from an edit."""
-        km, minutes = leg["km"], leg["drive_min"]
+        km, minutes = driven(leg)
         a, b = self.places[prev], self.places[spot.place]
-        straight = 0
-        if None not in (a.get("lat"), a.get("lon"), b.get("lat"), b.get("lon")):
+        by_sea, straight = bool(leg.get("ferry_min")), 0
+        if leg_mode(leg) == "drive" and not by_sea and None not in (
+                a.get("lat"), a.get("lon"), b.get("lat"), b.get("lon")):
             straight = straight_km(a, b)
         again = "; correct it if it was entered by hand, else delete the leg and route it again"
         if leg.get("from") and leg["from"] != prev:
@@ -566,16 +661,20 @@ class Checker:
         elif leg.get("to") and leg["to"] != spot.place:
             self.add(UNKNOWN, "stale_leg", spot, f"leg was measured to {leg['to']}, but this "
                      f"stop is {self.name(spot.place)}{again}")
-        elif km and km < 0.95 * straight - 1:  # km 0 marks a ferry crossing
+        elif km < 0.95 * straight - 1:
             self.add(UNKNOWN, "stale_leg", spot, f"leg is {km:.0f} km, but {self.name(prev)} is "
                      f"{straight:.0f} km away in a straight line{again}")
-        elif km / ((minutes + 0.5) / 60) > MAX_KMH:  # routers round to whole minutes
+        elif km / ((minutes + 0.5 + by_sea / 2) / 60) > MAX_KMH:  # routers round to minutes
             self.add(UNKNOWN, "stale_leg", spot, f"{km:.0f} km in {fmt_min(minutes)} is faster "
                      f"than {MAX_KMH} km/h{again}")
         elif km >= 100 and minutes and km / (minutes / 60) < self.rules["min_plausible_kmh"]:
             self.add(WARN, "leg_speed", spot,
-                     f"{km:.0f} km in {fmt_min(minutes)} is {km / (minutes / 60):.0f} km/h, "
-                     "so a map point may be off the main road")
+                     f"{km:.0f} km in {fmt_min(minutes)} is {km / (minutes / 60):.0f} km/h: "
+                     "a slow road, or a map point off the main road")
+        if (leg.get("off_road_km") or 0) > 1:
+            self.add(WARN, "off_road", spot, f"the map point is {leg['off_road_km']:.1f} km from "
+                     "the nearest road, so the drive ends somewhere else: use the coordinates of "
+                     "the car park, visitor centre or trailhead")
 
     def sun(self, pid, day_date, day_no):
         """(sunrise, sunset, dark all day) at a place. No coordinates, no times."""
@@ -583,14 +682,14 @@ class Checker:
         if place.get("lat") is not None and place.get("lon") is not None:
             return (*sun_times_utc(day_date, place["lat"], place["lon"], self.tz[pid]),
                     sun_angle(day_date, place["lat"])[1] > 1)
-        if pid not in self.no_coordinates:
+        if pid not in self.no_coordinates and not self.is_done(day_no):
             self.no_coordinates.add(pid)
             self.add(UNKNOWN, "daylight", self.spot(day_no, pid), "place has no coordinates")
         return None, None, False
 
     def check_daylight(self, leg, prev, depart, arrival, day_date, spot, summary):
         """Leave after sunrise where the drive starts, arrive before the limit where it ends."""
-        rules, minutes = self.rules, leg["drive_min"]
+        rules, minutes = self.rules, driven(leg)[1]
         late, early = rules["no_drive_after_sunset"], rules["no_drive_before_sunrise"]
         sunrise, _, dark_here = self.sun(prev, day_date, spot.day)
         _, sunset, dark_there = self.sun(spot.place, day_date, spot.day)
@@ -603,23 +702,22 @@ class Checker:
             slack = minutes_between(arrival, cutoff)
             current = summary["sunset_slack_min"]
             summary["sunset_slack_min"] = slack if current is None else min(current, slack)
+            tz = self.tz[spot.place]
+            summary["sunset"] = hhmm(sunset, tz)
             if late and slack < 0:
-                tz = self.tz[spot.place]
-                problems.append((-slack, f"arrives {hhmm(arrival, tz)}, sunset {hhmm(sunset, tz)}, "
+                problems.append((-slack, f"arrives {hhmm(arrival, tz)}, "
+                                 f"sunset {summary['sunset']}, "
                                  f"limit is {rules['sunset_buffer_min']} min before sunset"))
         if early and sunrise is not None and depart < sunrise:
             tz = self.tz[prev]
             problems.append((minutes_between(depart, sunrise), f"departs {self.name(prev)} "
                              f"{hhmm(depart, tz)}, sunrise {hhmm(sunrise, tz)}"))
-        ferry, night_ok = leg["km"] == 0, leg.get("night_ok")  # on a ferry nobody is driving
-        if problems and night_ok and not ferry:
+        if problems and leg.get("night_ok"):
             self.night.append((spot, minutes, problems))
             return
-        if not ferry:
-            self.end_night_run()
-        level, note = (WARN, " (a ferry crossing)") if night_ok else (FAIL, "")
+        self.end_night_run()
         for amount, message in problems:
-            self.add(level, "daylight", spot, message + note, amount=amount)
+            self.add(FAIL, "daylight", spot, message, amount=amount)
 
     def end_night_run(self):
         """night_ok covers a short lit drive, however many legs that drive is split into."""
@@ -742,6 +840,24 @@ class Checker:
                      f"{hhmm(closes, tz)}", amount=minutes_between(closes, start + dwell))
         return start + dwell
 
+    def check_roads(self):
+        """One reminder about ferries and one about the roads, until a fact answers it."""
+        topics = {fact.get("topic") for fact in self.plan.get("facts") or []}
+        drives = [(day_no, stop["leg"]) for day_no, index, stop in self.ahead()
+                  if index and stop.get("leg") and leg_mode(stop["leg"]) == "drive"]
+        ferries = [f"{leg.get('ferry') or 'a ferry'} (D{day_no}, {leg['ferry_min']:.0f} min)"
+                   for day_no, leg in drives if leg.get("ferry_min")]
+        if ferries and "ferry" not in topics:
+            self.add(WARN, "ferry", TRIP, f"the route takes {', '.join(ferries)}: check sailing "
+                     "times and booking", amount=len(ferries))
+        # Minor roads first: those without a number (6th Avenue has none), then the long ones.
+        roads = sorted(roads_of(leg for _, leg in drives),
+                       key=lambda road: -(len("".join(re.findall(r"\d+\b", road))) or 9))
+        if roads and "roads" not in topics:
+            more = f" and {len(roads) - 8} more" if len(roads) > 8 else ""
+            self.add(WARN, "roads", TRIP, "no road check recorded for these dates: look for "
+                     f"seasonal closures, roadworks and gravel on {', '.join(roads[:8])}{more}")
+
     def check_rest(self):
         """Nobody can leave before the previous day has ended, or drive well without sleep."""
         for prev, cur, gap in zip(self.days, self.days[1:], self.date_gaps()):
@@ -751,7 +867,7 @@ class Checker:
                 continue
             rest = minutes_between(datetime.fromisoformat(end), datetime.fromisoformat(start))
             need = self.rules["min_rest_min"]
-            slept = last["leg_km"] == 0 and last["leg_min"] >= need  # on a night ferry
+            slept = last.get("mode", "drive") != "drive" and last["leg_min"] >= need  # at sea
             spot = Spot(f"D{cur['day']}", cur["day"], cur["stops"][0]["place"])
             if rest < 0:
                 self.add(FAIL, "rest", spot, f"leaves {fmt_min(-rest)} before D{prev['day']} has "
@@ -761,7 +877,7 @@ class Checker:
                          "arrived", amount=need - rest)
 
     def check_hours_dates(self):
-        undated = sum(1 for _, _, stop in self.walk() if stop.get("kind") == "visit"
+        undated = sum(1 for _, _, stop in self.ahead() if stop.get("kind") == "visit"
                       and isinstance(stop.get("hours"), list) and not stop.get("hours_for"))
         if undated:
             self.add(WARN, "hours", TRIP,
@@ -775,34 +891,44 @@ class Checker:
         if not range_km:
             self.add(UNKNOWN, "fuel", TRIP, "vehicle range_km is not set")
             return
-        usable = range_km * (1 - self.rules["fuel_reserve_pct"] / 100)
-        stretch = {"from": "the start", "km": 0.0, "out": None}  # out: where it runs dry
-        stretches, pumps = [stretch], []
+        stretches = []
+
+        def fill(start, left, pump=None):
+            """Start a stretch. out is where it runs dry, lost if a leg on it has no distance."""
+            stretches.append({"start": start, "km": 0.0, "out": None, "lost": False, "pump": pump,
+                              "usable": left * (1 - self.rules["fuel_reserve_pct"] / 100)})
+        fill("the start (a full tank is assumed)", range_km)
         for day_no, index, stop in self.walk():
-            km = (stop.get("leg") or {}).get("km")
-            spot = self.spot(day_no, stop["place"])
-            if km is None and index:
+            leg, spot = stop.get("leg") or {}, self.spot(day_no, stop["place"])
+            left = self.plan["days"][day_no - 1].get("fuel_left_km")
+            if not index and left is not None:
+                fill(f"the start of D{day_no} ({left:g} km left)", min(left, range_km))
+            now = stretches[-1]
+            if index and leg.get("km") is None:
+                now["lost"] = True
+            if index and now["lost"] and not self.is_done(day_no):
                 self.add(UNKNOWN, "fuel", spot, "cannot track fuel across a leg with no distance")
                 break
-            stretch["km"] += km or 0
-            if stretch["km"] > usable and not stretch["out"]:
-                stretch["out"] = spot
+            now["km"] += driven(leg)[0]
+            if now["km"] > now["usable"] and (
+                    not now["out"] or index and self.is_done(now["out"].day)):
+                now["out"] = spot
             if stop.get("refuel"):
-                stretch = {"from": self.name(stop["place"]), "km": 0.0, "out": None}
-                stretches.append(stretch)
-                pumps.append((stop, spot))
+                fill(self.name(stop["place"]), range_km, (stop, spot))
         for item in stretches:
             if item["out"]:
                 self.add(FAIL, "fuel", item["out"],
-                         f"{item['km']:.0f} km without refuelling after {item['from']}, usable "
-                         f"range is {usable:.0f} km: refuel before here",
-                         amount=item["km"] - usable)
+                         f"{item['km']:.0f} km without refuelling after {item['start']}, usable "
+                         f"range is {item['usable']:.0f} km: refuel before here",
+                         amount=item["km"] - item["usable"])
         unsure = []
-        for (stop, spot), before, after in zip(pumps, stretches, stretches[1:]):
+        for before, after in zip(stretches, stretches[1:]):
+            stop, spot = after["pump"] or ({}, TRIP)
             # On a visit or a meal, hours are the sight's or the kitchen's, not the pump's.
             known = stop.get("hours") and stop.get("kind") not in TIMED_KINDS
-            if (not known and stop.get("kind") != "fuel" and not before["out"]
-                    and not after["out"] and before["km"] + after["km"] > usable):
+            if (stop and not self.is_done(spot.day) and not known and stop.get("kind") != "fuel"
+                    and not before["out"] and not after["out"]
+                    and before["km"] + after["km"] > before["usable"]):
                 unsure.append(self.name(spot.place))
         if unsure:
             names = ", ".join(dict.fromkeys(unsure))
@@ -817,10 +943,10 @@ class Checker:
         runs = []
         for day_no, index, stop in self.walk():
             leg, pause = stop.get("leg") or {}, stop.get("dwell_min") or 0
-            if index and leg.get("km") == 0:  # on a ferry nobody is driving
-                pause += leg.get("drive_min") or 0
-            elif index:
-                runs[-1]["min"] += leg.get("drive_min") or 0
+            if index:
+                minutes = driven(leg)[1]
+                pause += (leg.get("drive_min") or 0) - minutes  # on a ferry nobody is driving
+                runs[-1]["min"] += minutes
                 if runs[-1]["min"] > limit and not runs[-1]["out"]:
                     runs[-1]["out"] = self.spot(day_no, stop["place"])
             if index == 0 or pause >= dwell:
@@ -863,7 +989,7 @@ class Checker:
                 reported.add(stay.get("status"))
                 self.check_room(stay, spot, named)
             previous = lodging
-            if (stay.get("source") or "").startswith("http"):
+            if (stay.get("source") or "").startswith("http") and not self.is_done(day_no):
                 sources.setdefault(stay["source"], set()).add(stay.get("name"))
         for url, names in sources.items():
             if len(names) > 1:
@@ -905,19 +1031,28 @@ class Checker:
                          f"{name}: booked from {booked_for}, but the plan arrives on {night}")
 
     def check_arrival(self, stay, spot, named):
-        """The latest check-in must fit the arrival on the first night."""
+        """The check-in hours must fit the arrival on the first night, and the beds the party."""
         name, night = stay.get("name"), self.dates[spot.day - 1]
-        until = stay.get("check_in_until")
+        opens, until = stay.get("check_in_from"), stay.get("check_in_until")
         if until is None and named:
             self.add(UNKNOWN, "check_in", spot, f"{name}: latest check-in not confirmed")
-        if until in (None, "always"):
-            return
+        trip, beds = self.plan.get("trip"), stay.get("sleeps")
+        heads = trip.get("travellers") if isinstance(trip, dict) else None
+        if beds is not None and is_number(heads) and beds < heads:
+            self.add(WARN, "sleeps", spot, f"{name}: sleeps {beds:g}, but {heads:g} are travelling")
         rows = self.days[spot.day - 1]["stops"]
         row = next((r for r in rows[1:] if (r["kind"], r["place"]) == ("overnight", spot.place)),
                    rows[-1])
         if row.get("arrive_utc"):
             tz, where = self.tz[row["place"]], f"{spot.where} check_in_until"
             arrival = datetime.fromisoformat(row["arrive_utc"])
+            early = minutes_between(arrival, at(
+                night, opens, tz, f"{spot.where} check_in_from")) if opens else 0
+            if early > 60:
+                self.add(WARN, "check_in", spot, f"arrives {hhmm(arrival, tz)}, check-in opens "
+                         f"{opens}: add a stop or ask to leave bags", amount=early)
+            if until in (None, "always"):
+                return
             depart = parse_hhmm(self.plan["days"][spot.day - 1]["depart"], where)
             next_day = parse_hhmm(until, where) < min((6, 0), depart)
             late = minutes_between(at(night, until, tz, where, next_day), arrival)
@@ -1009,25 +1144,35 @@ class Checker:
                 self.add(WARN, "fact", spot, f"checked {age} days ago: {fact.get('claim')}", item)
 
     def check_bookings(self):
+        start = self.dates[self.days_done]
         for booking in self.plan.get("bookings") or []:
             if booking.get("status") == "cancelled":
                 continue
             item, pid = item_id(booking), booking.get("place")
+            day = iso_date(booking.get("date"))
+            if self.days_done and day and day < start and not any(
+                    there >= start for there in self.stop_days.get(pid, ())):
+                continue  # over and done with
             spot = Spot(booking.get("id") or "booking", None, pid)
             what = booking.get("what", item)
-            for found in filter(None, (self.ticket_date(booking), self.ticket_status(booking))):
-                level, check, text = found
-                self.add(level, check, spot, f"{what}: {text}", item)
+            for found in filter(None, (self.ticket_date(booking), self.ticket_status(booking),
+                                       self.ticket_time(booking))):
+                level, check, text, amount = (*found, None)[:4]
+                self.add(level, check, spot, f"{what}: {text}", item, amount)
 
     def required_places(self):
         return places_where(self.plan, lambda stop: stop.get("booking") == "required")
+
+    def room_nights(self, booking):
+        """The dates on which this booking is the stay's own room."""
+        return {day_date for day_date, day in zip(self.dates, self.plan["days"])
+                if is_room(booking, day.get("stay") or {})}
 
     def ticket_date(self, booking):
         """Is a booked item for a day the plan is there? (level, check, message) if not."""
         pid, day = booking.get("place"), iso_date(booking.get("date"))
         held, required = booking.get("status") in HELD, pid in self.required_places()
-        nights = {self.dates[n] for n, plan_day in enumerate(self.plan["days"])
-                  if is_room(booking, plan_day.get("stay") or {})}
+        nights = self.room_nights(booking)
         there = nights or self.stop_days.get(pid)
         if not there:
             return (WARN, "booking", f"{booking['status']}, but the plan has no stop there: if the "
@@ -1060,12 +1205,44 @@ class Checker:
             return None
         return FAIL, "booking", f"booked from {day}, but the plan arrives on {first}"
 
+    def ticket_time(self, booking):
+        """Does a stop fit its start? (level, check, message, minutes) if none that day does."""
+        start, pid, day = booking.get("time"), booking.get("place"), iso_date(booking.get("date"))
+        if not start or booking.get("status") not in HELD or self.room_nights(booking):
+            return None
+        failed = {(f["day"], f["place"]) for f in self.findings if f["level"] == FAIL}
+        misfit = None
+        for day_no, index, stop in self.ahead():
+            if stop["place"] != pid or self.dates[day_no - 1] != day:
+                continue
+            rows, be_by, tz = self.days[day_no - 1]["stops"], stop.get("be_by"), self.tz[pid]
+            row, onward, moment = rows[index], rows[index + 1:], at(day, start, tz, "time")
+            # Nobody leaves on a day without driving.
+            if row["arrive"] is None or len(rows) == 1 or (day_no, pid) in failed:
+                return None
+            airport = index and stop.get("kind") == "airport"  # nobody waits for a friend to fly
+            late = minutes_between(datetime.fromisoformat(row["leave_utc"]), moment)
+            if onward and late >= 1 and not airport:
+                text = f"leaves at {row['leave']}"
+            elif be_by and (airport or stop.get("kind") not in TIMED_KINDS and onward
+                            and onward[0].get("mode") in ("ferry", "ride")):
+                text = f"allows arriving until {be_by} (be_by)"  # too late for an earlier departure
+                late = minutes_between(moment, at(day, be_by, tz, "be_by"))
+            else:  # a timed entry may allow an hour, and then be_by says so
+                text, arrival = f"arrives at {row['arrive']}", row["arrive_utc"]
+                late = 0 if be_by or not index else minutes_between(
+                    moment, datetime.fromisoformat(arrival))
+            if late < 1:
+                return None
+            misfit = FAIL, "booking", f"it is at {start}, but the plan {text}", late
+        return misfit
+
     def ticket_status(self, booking):
         """Is it booked, or still in time to book? (level, check, message) if not."""
         status, day = booking.get("status"), iso_date(booking.get("date"))
         due = iso_date(booking.get("book_by"))
         required = booking.get("place") in self.required_places()
-        if status == "pending":
+        if status == "pending" or status == "booked" and isinstance(booking.get("paid") or 0, str):
             return WARN, "booking", "ordered but payment not confirmed"
         if status == "walk_up" and required:
             return UNKNOWN, "booking", ("sold on site here, but the stop says booking is required: "
@@ -1120,11 +1297,6 @@ class Checker:
             wrong.append("date must be YYYY-MM-DD")
         return "cannot be checked: " + ", ".join(wrong) if wrong else None
 
-    def all_stops(self):
-        for day, summary in zip(self.plan["days"], self.days):
-            for stop, row in zip(day["stops"], summary["stops"]):
-                yield day, stop, row
-
     def brand_nights(self, brands):
         return sum(1 for d in self.plan["days"] if (d.get("stay") or {}).get("brand") in brands)
 
@@ -1142,7 +1314,7 @@ class Checker:
         return UNKNOWN, "needs a person to confirm it"
 
     def c_must_visit(self, params, item):
-        hit = any(stop["place"] == params["place"] for _, stop, _ in self.all_stops())
+        hit = any(stop["place"] == params["place"] for _, _, stop in self.walk())
         return ("PASS", "on the route") if hit else (FAIL, "not on the route")
 
     def c_must_stay(self, params, item):
@@ -1155,16 +1327,21 @@ class Checker:
 
     def daily_limit(self, field, limit, unit, sign=1):
         """sign 1 for a maximum, -1 for a minimum."""
-        bad, over, incomplete = [], 0, []
-        for summary in self.days:
+        bad, over, incomplete, estimated = [], 0, [], unit == "min"
+        for summary in self.days[self.days_done:]:
             excess = (summary[field] - limit) * sign
             if not summary["km_complete"]:
                 incomplete.append(f"D{summary['day']}")
             elif excess > 0:
                 bad.append(f"D{summary['day']} {summary[field]:.0f}")
                 over += excess
+                estimated &= excess < limit / 4 and any(
+                    str((stop.get("leg") or {}).get("source")).startswith(ROUTED)
+                    for stop in self.plan["days"][summary["day"] - 1]["stops"][1:])
         if bad:
-            return FAIL, f"limit {limit} {unit}: " + ", ".join(bad), over
+            note = ("; a router estimate, often 10-25% long on fast highways: check the deciding "
+                    "drive with a second source before changing the trip") if estimated else ""
+            return FAIL, f"limit {limit} {unit}: " + ", ".join(bad) + note, over
         if incomplete:
             return UNKNOWN, "missing legs on " + ", ".join(incomplete)
         return "PASS", f"all days within {limit} {unit}"
@@ -1198,8 +1375,8 @@ class Checker:
         return FAIL, f"arrives {row['arrive']}, wanted {params['from']}-{params['to']}", outside
 
     def c_min_dwell(self, params, item):
-        spent = sum(s.get("dwell_min") or 0 for _, s, _ in self.all_stops()
-                    if s["place"] == params["place"])
+        spent = sum(stop.get("dwell_min") or 0 for _, _, stop in self.walk()
+                    if stop["place"] == params["place"])
         if spent >= params["minutes"]:
             return "PASS", f"{spent} min"
         return FAIL, f"{spent} min, wanted {params['minutes']}", params["minutes"] - spent
@@ -1214,11 +1391,13 @@ class Checker:
         """({night: cost}, nights without a cost)."""
         costs, missing = {}, []
         for day_no, day in enumerate(self.plan["days"], 1):
-            stay = day.get("stay")
-            if stay and stay.get("cost") is None:
-                missing.append(f"D{day_no} {stay.get('name')}")
-            elif stay:
-                costs[f"D{day_no} {stay.get('name')}"] = stay["cost"]
+            stay, night = day.get("stay"), f"D{day_no}"
+            if stay:
+                night += f" {stay.get('name') or self.name(day['stops'][-1]['place'])}"
+            if stay and stay.get("cost") is not None:
+                costs[night] = stay["cost"]
+            elif stay or day_no < len(self.plan["days"]):
+                missing.append(night)
         return costs, missing
 
     def mixed_currencies(self, params, items):
@@ -1243,30 +1422,46 @@ class Checker:
     def c_avoid_tag(self, params, item):
         avoid = {tag.lower() for tag in as_list(params["tag"])}
         shown = ", ".join(repr(tag) for tag in as_list(params["tag"]))
-        hits, untagged, used = [], [], set()
-        for day, stop, _ in self.all_stops():
-            tags = self.places[stop["place"]].get("tags")
-            here = f"{day['date']} {self.name(stop['place'])}"
+        no_ferry = any("ferr" in tag or tag in ("boat", "boats") for tag in avoid)
+        hits, ferries, unseen, untagged, used = [], [], [], [], set()
+        for day_no, index, stop in self.ahead():
+            tags, leg = self.places[stop["place"]].get("tags"), stop.get("leg") or {}
+            here = f"{self.dates[day_no - 1]} {self.name(stop['place'])}"
+            if no_ferry and index:
+                if leg_mode(leg) == "ferry" or leg.get("ferry_min"):
+                    ferries.append(here)
+                elif leg_mode(leg) == "drive" and leg.get("ferry_min") is None:
+                    unseen.append(None not in (leg.get("km"), leg.get("drive_min")))
             if tags is None and stop.get("kind") == "visit":
                 untagged.append(here)
             tags = {tag.lower() for tag in as_list(tags)}
             used |= tags
             if tags & avoid:
                 hits.append(here)
-        if hits:
-            return FAIL, f"tagged {shown}: " + ", ".join(hits), len(hits)
+        if hits or ferries:
+            return FAIL, "; ".join(f"{label}: {', '.join(rows)}" for label, rows in (
+                (f"tagged {shown}", hits), ("reached by ferry", ferries)) if rows
+            ), len(hits + ferries)
         if untagged:
             return UNKNOWN, "places without tags: " + ", ".join(untagged)
+        if any(unseen):
+            return UNKNOWN, (f"{sum(unseen)} drive(s) don't say if a ferry is part of them: run "
+                             "route_legs.py --force, or add ferry_min (0 for none) to legs "
+                             "entered by hand")
+        if unseen:
+            return UNKNOWN, f"{len(unseen)} drive(s) are not measured yet"
         near = {match for tag in avoid for match in get_close_matches(tag, used, 1, 0.8)}
         if near:
             return UNKNOWN, (f"no stop tagged {shown}, but some are tagged "
                              f"{', '.join(sorted(near))}: use one spelling")
-        return "PASS", f"no stop tagged {shown}"
+        return "PASS", f"no stop tagged {shown}" + (" and no ferry" if no_ferry else "")
 
     def c_no_visits_on(self, params, item):
         day_date = iso_date(params["date"])
         if day_date not in self.dates:
             return UNKNOWN, f"{params['date']} is not a day of this trip"
+        if self.is_done(self.dates.index(day_date) + 1):
+            return "PASS", "that day is done"
         hits = [self.name(stop["place"]) for day_no, _, stop in self.walk()
                 if self.dates[day_no - 1] == day_date and stop.get("kind") == "visit"]
         if hits:
@@ -1275,15 +1470,23 @@ class Checker:
 
     def c_max_budget(self, params, item):
         extras = self.plan.get("extra_costs") or []
-        mixed = self.mixed_currencies(params, extras + [d.get("stay") for d in self.plan["days"]])
+        # A stay has its own cost, so its row in the bookings doesn't count again.
+        rows = [row for row in self.plan.get("bookings") or []
+                if row.get("status") != "cancelled" and not self.room_nights(row)]
+        priced = [row for row in rows if row.get("cost")]
+        mixed = self.mixed_currencies(
+            params, extras + priced + [d.get("stay") for d in self.plan["days"]])
         if mixed:
             return UNKNOWN, mixed
         costs, missing = self.stay_costs()
         missing += [str(extra.get("what", "an extra cost")) for extra in extras
                     if extra.get("cost") is None]
-        total = sum(costs.values()) + sum(extra.get("cost") or 0 for extra in extras)
-        counted = f"{len(costs)} nights" + (f" and {len(extras)} extra costs" if extras else
-                                            " only, no extra_costs listed")
+        missing += [str(row.get("what") or item_id(row)) for row in rows
+                    if row.get("cost") is None and row.get("status") in HELD]
+        total = sum(costs.values()) + sum(item.get("cost") or 0 for item in extras + priced)
+        others = [f"{len(items)} {label}" for items, label in (
+            (priced, "bookings"), (extras, "extra costs")) if items]
+        counted = ", ".join([f"{len(costs)} nights"] + (others or ["nothing else recorded"]))
         if total > params["amount"]:
             return (FAIL, f"{total:.0f} is over {params['amount']} ({counted})",
                     total - params["amount"])
@@ -1291,16 +1494,55 @@ class Checker:
             return UNKNOWN, "no cost for " + ", ".join(missing)
         return "PASS", f"{total:.0f} of {params['amount']} ({counted})"
 
+    def check_backups(self):
+        """A backup plan is checked like this one, and must still be in time."""
+        def about(f):
+            return f["check"], str(f["item"] or f["place"] or f["message"])
+        for index, name, item in backups_of(self.plan) if self.path else []:
+            file, due = item.get("plan_file"), iso_date(item.get("decide_by"))
+            spot, verdict = Spot(name, None, None), None
+            if due and due < self.today:
+                self.add(WARN, "backup", spot, f"the date to decide by, {due}, has passed", name)
+            if file is None:
+                continue
+            if not isinstance(file, str):
+                raise PlanError(f"contingencies[{index}]: plan_file must be text, got {file!r}")
+            path = os.path.join(os.path.dirname(self.path), file)
+            if os.path.realpath(path) == os.path.realpath(self.path):
+                self.add(UNKNOWN, "backup", spot, "plan_file is this plan itself", name)
+            else:
+                try:
+                    backup, result = evaluate(path, self.today, backups=False)
+                    verdict = result["verdict"]
+                except PlanError:
+                    self.add(UNKNOWN, "backup", spot, f"backup plan {file} can't be read", name)
+            problems, fails = [], verdict == "FAIL"
+            if fails:
+                problems = [f for f in result["findings"] if f["level"] == FAIL]
+            elif verdict:  # what is open in this plan too is already listed
+                known = {about(f) for f in self.findings if f["level"] == UNKNOWN}
+                problems = [f for f in result["findings"]
+                            if f["level"] == UNKNOWN and about(f) not in known]
+            if problems:  # no amount if it fails, so leaving something open is less
+                pid, more = problems[0]["place"], len(problems) - 1
+                place = backup["places"].get(pid, {}).get("name") or pid
+                self.add(WARN, "backup", spot, f"backup plan {file} "
+                         f"{'fails' if fails else 'leaves open'}: {f'{place}: ' if place else ''}"
+                         f"{problems[0]['message']}{f' and {more} more' if more else ''}", name,
+                         None if fails else len(problems))
+            self.backups.append({"index": index, "file": file, "verdict": verdict})
+
     def result(self):
         counts = {level: sum(1 for f in self.findings if f["level"] == level)
                   for level in (FAIL, UNKNOWN, WARN)}
         verdict = "FAIL" if counts[FAIL] else "UNVERIFIED" if counts[UNKNOWN] else "PASS"
-        slacks = [d["sunset_slack_min"] for d in self.days if d["sunset_slack_min"] is not None]
+        ahead = self.days[self.days_done:]
+        slacks = [d["sunset_slack_min"] for d in ahead if d["sunset_slack_min"] is not None]
         brands = brands_of(self.plan)
         metrics = {
             "total_km": round(sum(d["km"] for d in self.days), 1),
             "total_drive_min": round(sum(d["drive_min"] for d in self.days), 1),
-            "longest_day_drive_min": round(max(d["drive_min"] for d in self.days), 1),
+            "longest_day_drive_min": round(max(d["drive_min"] for d in ahead), 1),
             "min_sunset_slack_min": round(min(slacks), 1) if slacks else None,
             "brand_nights": self.brand_nights(brands) if brands else None,
             "hotels": self.hotels(),
@@ -1310,11 +1552,12 @@ class Checker:
                 "rules_changed": [
                     {"rule": rule, "default": default, "value": self.rules[rule]}
                     for rule, default in DEFAULT_RULES.items() if self.rules[rule] != default],
+                "days_done": self.days_done, "backups": self.backups,
                 "days": self.days, "constraints": self.constraints,
                 "findings": self.findings}
 
 
-def evaluate(path, today):
+def evaluate(path, today, backups=True):
     """Read and check a plan file. Returns (plan, result), or raises PlanError."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -1322,7 +1565,7 @@ def evaluate(path, today):
     except (OSError, ValueError) as exc:
         raise PlanError(f"cannot read {path}: {exc}") from exc
     try:
-        return plan, Checker(plan, today).run()
+        return plan, Checker(plan, today, path if backups else None).run()
     except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as exc:
         raise PlanError(f"malformed plan: {exc!r}") from exc
 
@@ -1390,7 +1633,7 @@ def lost_bookings(old_items, new_items):
             (new for new in new_items if row(new)[0] == name and row(new) not in before),
             key=lambda new: str(new.get("date")) != day)
         now = rows[0] if rows else None
-        moved = [f"{item[key]} -> {now.get(key)}" for key in ("date", "place")
+        moved = [f"{item[key]} -> {now.get(key)}" for key in ("date", "time", "place")
                  if now and item.get(key) and now.get(key) != item[key]]
         if now is None:
             yield name, f"removes booking {name} ({item['status']})"
@@ -1452,6 +1695,18 @@ def lost_ground(old_plan, new_plan):
                           for plan in (old_plan, new_plan))
     for pid in new_legs - old_legs:
         yield f"night_ok:{pid}", f"adds night_ok on a leg to {pid}"
+    was, now = (Counter((stop["place"], leg.get("km"), leg.get("drive_min"), leg_mode(leg))
+                        for day in plan["days"] for stop in day["stops"]
+                        for leg in [stop.get("leg") or {}]) for plan in (old_plan, new_plan))
+    for *leg, mode in now - was:
+        if mode != "drive" and None not in leg and (was - now)[(*leg, "drive")]:
+            yield None, (f"the leg to {new_plan['places'][leg[0]].get('name') or leg[0]} is now a "
+                         f"{mode}, so it is no longer checked as a drive")
+    # Cutting a stop takes the mark on its leg along. A new leg may still use that road.
+    shut, still = (Counter((stop.get("leg") or {}).get("closed") for day in plan["days"]
+                           for stop in day["stops"]) for plan in (old_plan, new_plan))
+    for why in filter(None, shut - still):
+        yield None, f"a drive is no longer marked closed ({why}): check that none uses that road"
     wanted = {str(c["id"]): c for c in new_plan.get("hard_constraints") or []}
     for item in old_plan.get("hard_constraints") or []:
         name = str(item["id"])
@@ -1479,36 +1734,49 @@ def unwatched(old_plan, new_plan):
     for name in ids(old_plan) - ids(new_plan):
         yield None, name
 
-    for nights, test, checks in (
-            (False, is_visit, ("hours", "dwell", "booking_rule")),
-            (False, lambda stop: stop.get("be_by"), ("be_by",)),
-            (False, lambda stop: stop.get("closed_on"), ("hours",)),
-            (False, lambda stop: stop.get("last_entry"), ("hours",)),
-            (False, lambda stop: stop.get("hours_for") or stop.get("hours") == "always",
-             ("hours",)),
-            (True, lambda stay: stay.get("date"), ("booking",)),
-            (True, lambda stay: stay.get("book_by") or stay.get("status") in ("booked", "walk_up"),
-             ("book_by",))):
-        before, after = (places_where(plan, bool, nights) for plan in (old_plan, new_plan))
-        for pid in places_where(old_plan, test, nights) - places_where(new_plan, test, nights):
-            if after[pid] >= before[pid]:  # still in the plan, so it wasn't cut
-                yield from ((check, pid) for check in checks)
+    budgets = [str(c["id"]) for c in old_plan.get("hard_constraints") or []
+               if c["type"] == "max_budget"]
 
-    def drives(plan, end, recorded):
-        """Legs with or without this end, by place and numbers: new numbers are a new leg."""
-        legs = ((stop["place"], stop.get("leg") or {}) for day in plan["days"]
-                for stop in day["stops"])
-        return Counter((pid, leg.get("km"), leg.get("drive_min")) for pid, leg in legs
-                       if bool(leg.get(end)) is recorded)
-    for end in ("from", "to"):
-        stripped = drives(new_plan, end, False) - drives(old_plan, end, False)
-        yield from (("stale_leg", pid) for pid, *_ in stripped & drives(old_plan, end, True))
+    def watched(plan):
+        """Counter of (check, subject, which one, n, is it on?) for what a field switches on."""
+        rows = [(budget, str(item_id(item)), [("constraint", item.get("cost") is not None)])
+                for budget in budgets for item in plan.get("bookings") or []
+                if item.get("status") != "cancelled"]
+        for day in plan["days"]:
+            stay = day.get("stay") or {}
+            town, secured = stay.get("place"), stay.get("status") in ("booked", "walk_up")
+            rows += [
+                (None, day["date"], [("fuel", day.get("fuel_left_km") is not None),
+                                     ("claimed_km", day.get("claimed_km")),
+                                     ("claimed_drive_min", day.get("claimed_drive_min"))]),
+                (town, None, [("booking", stay.get("date")),
+                              ("book_by", stay.get("book_by") or secured)]),
+                (town, stay.get("name"), [("check_in", stay.get("check_in_from")),
+                                          ("sleeps", stay.get("sleeps"))])]
+            for stop in day["stops"]:
+                pid, leg, visit = stop["place"], stop.get("leg") or {}, is_visit(stop)
+                dated = stop.get("hours_for") or stop.get("hours") == "always"
+                rows += [
+                    (pid, None, [("hours", visit), ("dwell", visit), ("booking_rule", visit),
+                                 ("be_by", stop.get("be_by")), ("hours", stop.get("closed_on")),
+                                 ("hours", stop.get("last_entry")), ("hours", dated)]),
+                    (pid, (leg.get("km"), leg.get("drive_min")), [  # new numbers are a new leg
+                        ("stale_leg", leg.get("from")), ("stale_leg", leg.get("to")),
+                        ("closed_road", leg.get("closed")), ("off_road", leg.get("off_road_km"))])]
+        return Counter((check, subject, name, n, bool(on)) for subject, name, fields in rows
+                       for n, (check, on) in enumerate(fields))
+    old, new = watched(old_plan), watched(new_plan)
+    for *field, on in old - new:
+        if on and (new - old)[(*field, False)]:  # still in the plan, so it wasn't cut
+            yield tuple(field[:2])
 
+    old_files, new_files = (Counter(name for _, name, item in backups_of(plan)
+                                    if item.get("plan_file")) for plan in (old_plan, new_plan))
+    yield from (("backup", name) for name in old_files - new_files)
     old_costs, new_costs = (Counter(str(cost.get("what")) for cost in plan.get("extra_costs") or [])
                             for plan in (old_plan, new_plan))
     if old_costs - new_costs:
-        yield from (("constraint", str(c["id"])) for c in old_plan.get("hard_constraints") or []
-                    if c["type"] == "max_budget")
+        yield from (("constraint", budget) for budget in budgets)
     old_brands, new_brands = (set(as_list((plan.get("preferences") or {}).get("hotel_brands")))
                               for plan in (old_plan, new_plan))
     if old_brands and not (new_brands and new_brands <= old_brands):
@@ -1684,13 +1952,17 @@ def verdict_line(result):
             f"WARN {result['counts'][WARN]})")
 
 
-def print_report(result):
+def print_report(plan, result):
     print(verdict_line(result))
+    if result["days_done"]:
+        print("D1 is done and was not checked" if result["days_done"] == 1 else
+              f"D1-D{result['days_done']} are done and were not checked")
     metrics = result["metrics"]
-    slack = metrics["min_sunset_slack_min"]
+    slack, buffer = metrics["min_sunset_slack_min"], rules_of(plan)["sunset_buffer_min"]
     print(f"Total {metrics['total_km']} km; longest day "
-          f"{fmt_min(metrics['longest_day_drive_min'])} driving before buffer; "
-          f"tightest sunset margin {'unknown' if slack is None else f'{slack} min'}")
+          f"{fmt_min(metrics['longest_day_drive_min'])} driving before buffer; tightest sunset "
+          "margin " + ("unknown" if slack is None else
+                       f"{slack:.0f} min (to the limit, {buffer:g} min before sunset)"))
     if metrics["legs_missing"]:
         print(f"{metrics['legs_missing']} legs have no distance or time, so the totals are too low")
     if result["rules_changed"]:
@@ -1699,9 +1971,11 @@ def print_report(result):
     print()
     for day in result["days"]:
         print(f"D{day['day']} {day['date']}: {day['km']:.0f} km, "
-              f"{fmt_min(day['drive_min'])} driving")
+              f"{fmt_min(day['drive_min'])} driving"
+              + (f", sunset {day['sunset']}" if day["sunset"] else ""))
         for row in day["stops"]:
-            leg = f"+{row['leg_km']:.0f} km" if row["leg_km"] is not None else ""
+            leg = "" if row["leg_km"] is None else (
+                f"+{row['leg_km']:.0f} km" if row["mode"] == "drive" else row["mode"])
             print(f"   {row['arrive'] or '--:--'}-{row['leave'] or '--:--'}  "
                   f"{row['name']}  {leg}")
     if result["constraints"]:
@@ -1753,9 +2027,12 @@ def main():
         if today is None:
             raise PlanError(f"--today: expected YYYY-MM-DD, got {args.today!r}")
         plan, result = evaluate(args.plan, today)
-        decision = compare(evaluate(args.baseline, today), (plan, result),
+        old = evaluate(args.baseline, today) if args.baseline else None
+        if old and os.path.samefile(args.plan, args.baseline):
+            raise PlanError("--baseline is the plan itself: save the edit under a new name")
+        decision = compare(old, (plan, result),
                            args.user_requested, args.allow_new_unknowns,
-                           args.dropped) if args.baseline else None
+                           args.dropped) if old else None
     except PlanError as exc:
         print(f"INVALID PLAN: {exc}", file=sys.stderr)
         return 3
@@ -1771,7 +2048,7 @@ def main():
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
-        print_report(result)
+        print_report(plan, result)
     return {"PASS": 0, "FAIL": 1, "UNVERIFIED": 2}[result["verdict"]]
 
 
