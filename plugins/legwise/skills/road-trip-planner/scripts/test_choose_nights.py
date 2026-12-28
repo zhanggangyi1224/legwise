@@ -75,10 +75,21 @@ def require(p, ctype, **params):
     p["hard_constraints"].append({"id": ctype, "nl": ctype, "type": ctype, "params": params})
 
 
-def choose(p, limits=None):
+def choose(p, limits=None, **more):
     line = cn.build_line(p)
     table = cn.drive_table(p["places"], [item["place"] for item in line], offline=True)
-    return cn.Chooser(p, line, table, limits or (p["hard_constraints"][0]["params"]["km"], None))
+    return cn.Chooser(p, line, table, limits or (p["hard_constraints"][0]["params"]["km"], None),
+                      **more)
+
+
+def priced(*costs, **preferences):
+    """The first plan with a cost for Motel 1, Motel 2, Brand 1 and Brand 2."""
+    p = plan()
+    p["preferences"].update(preferences)
+    for block, cost in zip([*(day["stay"] for day in p["days"][:2]), *p["overnight_candidates"]],
+                           costs):
+        block["cost"] = cost
+    return p
 
 
 def towns(found, option):
@@ -128,6 +139,13 @@ def run(*args, router=None, script=cn):
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = script.main()
     return code, out.getvalue(), err.getvalue()
+
+
+def road(a, b):
+    """What the router measures between two places."""
+    km = vt.straight_km(a, b) * 1.3
+    return {"km": round(km, 1), "drive_min": round(km / 80 * 60), "via": [], "ferry_min": 0}, [
+        {"distance": 0}] * 2
 
 
 class Files(unittest.TestCase):
@@ -288,6 +306,66 @@ class Nights(unittest.TestCase):
             line = cn.build_line(p)
             self.assertIsNone(cn.own_leg(line, 2, 4))  # t1 -> v2, with b1 between them
 
+    def test_nobody_drives_on_a_ferry_or_a_ride(self):
+        p, leg = plan(), {"km": 145, "drive_min": 360, "source": "timetable"}
+        p["overnight_candidates"] = []
+        for more, day in (({"mode": "ride"}, (145, 108)), ({"km": 0}, (145, 108)),
+                          ({"ferry_min": 200}, (290, 268))):  # and 145 km of road after it
+            p["days"][1]["stops"][1]["leg"] = {**leg, **more}
+            found = choose(p, (None, 1000))
+            self.assertEqual(tuple(round(x) for x in found.options[0].days[1]), day)
+
+    def test_price_first_ranks_by_the_total_cost(self):
+        costs = (90, 90, 80, 200)
+        self.assertEqual(listed(choose(priced(*costs)))[0], ["b1", "b2"])
+        self.assertEqual(listed(choose(priced(*costs, brand_rule="as many as possible")))[0],
+                         ["b1", "b2"])
+        for rule in ("price_first", "Price first"):
+            found = choose(priced(*costs, brand_rule=rule))
+            self.assertEqual(listed(found),
+                             [["b1", "t2"], ["t1", "t2"], ["b1", "b2"], ["t1", "b2"]])
+            self.assertTrue(found.all_seen)
+            self.assertEqual(found.near, [])
+        found = choose(priced(90, 90, None, 200, brand_rule="price_first"))
+        self.assertEqual(listed(found), [["t1", "t2"], ["t1", "b2"], ["b1", "t2"], ["b1", "b2"]])
+
+    def test_price_first_looks_at_every_arrangement(self):
+        with mock.patch.object(cn, "TOP", 1):  # a full list doesn't end the search
+            found = choose(priced(90, 90, 200, 200, brand_rule="price_first"))
+        self.assertEqual((listed(found), found.count, found.all_seen), ([["t1", "t2"]], 4, True))
+
+    def test_cheaper_hotel_in_the_same_town_counts_if_the_price_comes_first(self):
+        p = plan()
+        p["days"][0]["stay"]["cost"] = p["days"][1]["stay"]["cost"] = 90
+        p["overnight_candidates"] = [{"place": "t1", "after": "t1", "name": "Hostel", "cost": 40},
+                                     {"place": "t2", "after": "t2", "name": "Palace", "cost": 400}]
+        self.assertEqual(written(choose(p))[0], p)
+        p["preferences"]["brand_rule"] = "price_first"
+        found = choose(p)
+        new, _ = written(found)
+        self.assertEqual([day["stay"]["name"] for day in new["days"][:2]], ["Hostel", "Motel 2"])
+        self.assertEqual({c["name"] for c in new["overnight_candidates"]}, {"Motel 1", "Palace"})
+        self.assertEqual((found.count, found.options[0].price), (1, (0, 130)))
+        p["days"][0]["stay"]["status"] = "booked"
+        self.assertEqual(written(choose(p))[0], p)
+
+    def test_nights_before_today_stay(self):
+        p = plan()
+        self.assertEqual(listed(choose(p))[0], ["b1", "b2"])
+        found = choose(p, done=1)
+        self.assertEqual(listed(found), [["t1", "b2"], ["t1", "t2"]])
+        self.assertEqual(choose(p, done=2).options[0].nights, found.now)
+        p["days"][0]["stops"][1]["be_by"] = "06:00"  # what went wrong then is no news
+        for done, failures in ((0, 1), (1, 0)):
+            self.assertEqual(len(choose(p, done=done).failures(found.now)), failures)
+        p["places"]["v1"]["lat"] = 2.0  # nor is a day that was too long
+        self.assertEqual(choose(p).options, [])
+        for done, first in ((1, ["t1", "b2"]), (2, ["t1", "t2"])):
+            found = choose(p, done=done)
+            self.assertEqual((listed(found)[0], found.problems), (first, []))
+            self.assertEqual(found.options[0].over, 0)
+            self.assertEqual(found.failures(found.options[0].nights), [])
+
     def test_many_candidates_are_searched_from_the_most_brand_nights(self):
         found = choose(ten_days())
         self.assertEqual([option.brand_nights for option in found.options], [5] * 5)
@@ -378,6 +456,20 @@ class Line(unittest.TestCase):
         for pick in range(len(found.options)):
             self.assertNotIn("v2", listed(found)[pick])
             self.assertIn("v2", places_of(written(found, pick)[0]["days"][1]))
+
+    def test_fixed_stop_keeps_its_day(self):
+        towns = [{"place": "b1", "after": "s"}, {"place": "v1", "after": "v1"}]
+        for today in ([("s", "start"), ("v1", "pass"), ("t1", "overnight")],
+                      [("s", "start"), ("v1", "pass")]):  # v1 is where the car is now
+            p = trip([today, [(today[-1][0], "start"), ("t2", "overnight")],
+                      [("t2", "start"), ("e", "airport")]], overnight_candidates=towns)
+            for fixed in (False, True):
+                p["days"][0]["stops"][1]["fixed"] = fixed
+                found = choose(p, (5000, None))
+                plans = [cn.build_plan(p, found.line, c)[0] for c in found.arrangements(0)]
+                on_its_day = ["v1" in places_of(new["days"][0]) for new in plans]
+                self.assertIn(True, on_its_day)
+                self.assertEqual(all(on_its_day), fixed)
 
 
 class Written(Files):
@@ -551,14 +643,29 @@ class Written(Files):
             self.assertEqual([n for n, day in enumerate(new["days"]) for stop in day["stops"]
                               if stop.get("dwell_min") == 150], shows)
 
+    def test_what_is_known_of_a_hotel_goes_with_it(self):
+        p = plan()
+        known = {"sleeps": 2, "check_in_from": "15:00", "check_out_by": "10:00"}
+        p["overnight_candidates"][0].update(known)
+        new, _ = with_nights(p, "b1", "t2")
+        self.assertEqual({key: new["days"][0]["stay"].get(key) for key in known}, known)
+
+    def test_fuel_left_belongs_to_where_the_day_starts(self):
+        p = plan()
+        for day in p["days"]:
+            day["fuel_left_km"] = 300
+        new, _ = with_nights(p, "t1", "b2")
+        self.assertEqual([day.get("fuel_left_km") for day in new["days"]], [300, 300, None])
+
     def test_days_that_changed_lose_their_text(self):
         p = plan()
         for day in p["days"]:
-            day.update(title="Old", intro="Old", tips=["Old"], claimed_km=230)
+            day.update(title="Old", intro="Old", tips=["Old"], claimed_km=230, claimed_drive_min=60)
         new, notes = with_nights(p, "t1", "b2")
         self.assertEqual(new["days"][0], p["days"][0])
         for day in new["days"][1:]:
-            self.assertFalse({"title", "intro", "tips", "claimed_km"} & set(day))
+            self.assertFalse({"title", "intro", "tips", "claimed_km", "claimed_drive_min"}
+                             & set(day))
         self.assertIn("write title, intro and tips again, and check the departure time, for: "
                       "D2, D3", notes)
 
@@ -606,9 +713,6 @@ class CommandLine(Files):
         require(p, "min_nights_brand", brand="IHG", nights=1)  # met now, and nothing else wrong
         path, new = self.save(p, "NZ trip.json"), os.path.join(self.folder, "NZ trip 2.json")
 
-        def road(a, b):
-            km = vt.straight_km(a, b) * 1.3
-            return round(km, 1), round(km / 80 * 60)
         with mock.patch.object(rl, "route", road):
             self.assertEqual(run(path, script=rl)[0], 0)
             code, out, _ = run(path, "--offline", "--write", new)
@@ -618,6 +722,88 @@ class CommandLine(Files):
         code, out, err = run(*shlex.split(out.split("verify_trip.py ")[1]), script=vt)
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("ACCEPTED", out)
+
+    def test_closed_road_that_is_no_longer_marked_is_named(self):
+        new = os.path.join(self.folder, "new.json")
+        for day, named in ((1, True), (0, False)):  # Town 1 to Sight 2 goes, Start to Sight 1 stays
+            p = plan()
+            p["days"][day]["stops"][1]["leg"]["closed"] = "bridge out until May"
+            _, out, _ = run(self.save(p), "--offline", "--write", new)
+            self.assertEqual("closed road no longer marked: Town 1 to Sight 2 (bridge out until "
+                             'May). If a new leg uses it, either way, set "closed" there too\n'
+                             in out, named)
+            self.assertEqual("no longer marked" in out, named)
+
+    def test_plan_without_stays_or_brands(self):
+        p = plan()
+        for block, key in ((p, "preferences"), (p["days"][0], "stay"), (p["days"][1], "stay")):
+            del block[key]
+        _, out, _ = run(self.save(p), "--offline")
+        self.assertRegex(out, r"(?m)^1\. 2 hotels, cost unknown for 2 nights: ")
+        self.assertRegex(out, r"(?m)^\d\. .*: Town 1 \| Town 2$")
+        self.assertNotIn("brand nights", out)
+        self.assertNotIn("the checker finds", out)
+
+    def test_total_cost_is_shown_and_never_guessed(self):
+        _, out, _ = run(self.save(priced(90, 1000, 80, 200)), "--offline")
+        self.assertRegex(out, r"(?m)^1\. brand nights 2, 2 hotels, cost 280: Brand 1 \| Brand 2$")
+        self.assertRegex(out, r"(?m)^\d\. .*, cost 1,090: Town 1 \| Town 2$")
+        p = priced(90, None, 80, 200)
+        for block in (p["days"][0]["stay"], *p["overnight_candidates"]):
+            block["currency"] = "nzd"
+        p["overnight_candidates"][1]["currency"] = "AUD"
+        _, out, _ = run(self.save(p), "--offline")
+        self.assertRegex(out, r"(?m)^\d\. .*, costs in AUD and NZD: Brand 1 \| Brand 2$")
+        self.assertRegex(out, r"(?m)^\d\. .*, cost unknown for 1 night: Town 1 \| Town 2$")
+        self.assertNotIn("price_first", out)
+        p["preferences"]["brand_rule"] = "price_first"
+        _, out, _ = run(self.save(p), "--offline")
+        self.assertIn("note: price_first can't rank stays in two currencies", out)
+        self.assertRegex(out, r"(?m)^1\. brand nights 2")
+
+    def test_cheaper_plan_gets_a_command_that_lets_it_pass(self):
+        p, new = priced(90, 90, 80, 200), os.path.join(self.folder, "new.json")
+        self.assertNotIn("--user-requested", run(self.save(p), "--offline", "--write", new)[1])
+        p["preferences"]["brand_rule"] = "price_first"
+        p["days"][0]["stay"]["brand"] = "IHG"
+        path = self.save(p)
+        with mock.patch.object(rl, "route", road):
+            self.assertEqual(run(path, "--force", script=rl)[0], 0)
+            out = run(path, "--offline", "--write", new)[1]
+            self.assertEqual(run(new, script=rl)[0], 0)
+        self.assertRegex(out, r"(?m)^1\. brand nights 1, 2 hotels, cost 170: Brand 1 \| Town 2 "
+                              r"\(Motel 2\)$")
+        self.assertNotIn("probably not worth changing", out)
+        words = shlex.split(out.split("verify_trip.py ")[1])
+        self.assertEqual(words, [new, "--baseline", path, "--allow-new-unknowns",
+                                 "--user-requested"])
+        self.assertIn("ACCEPTED", run(*words, script=vt)[1])
+        self.assertIn("REJECTED", run(*words[:-1], script=vt)[1])  # it saves only money
+
+    def test_plan_itself_is_never_overwritten(self):
+        path = self.save(plan())
+        code, out, err = run(path, "--offline", "--write", path)
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("is the plan itself: choose a new file name", err)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), plan())
+
+    def test_trip_under_way(self):
+        class OnTheTrip(date):
+            @classmethod
+            def today(cls):
+                return date(2026, 11, 11)
+        path, new = self.save(plan()), os.path.join(self.folder, "new.json")
+        with mock.patch.object(cn, "date", OnTheTrip):
+            _, out, _ = run(path, "--offline", "--write", new)
+        self.assertRegex(out, r"(?m)^1\. .*: Town 1 \| Brand 2$")
+        self.assertRegex(out, r"--allow-new-unknowns\n$")
+        for today, nights in (("2026-11-10", "Brand 1"), ("2026-11-11", "Town 1")):
+            _, out, _ = run(path, "--offline", "--today", today, "--write", new)
+            self.assertRegex(out, rf"(?m)^1\. .*: {nights} \| Brand 2$")
+            self.assertRegex(out, rf"--allow-new-unknowns --today {today}\n$")
+        self.assertEqual(run(path, "--offline", "--today", "soon"),
+                         (3, "", "--today: expected YYYY-MM-DD, got 'soon'\n"))
 
     def test_held_room_on_another_date_is_shown(self):
         p = trip([[("s", "start"), ("t1", "overnight")],

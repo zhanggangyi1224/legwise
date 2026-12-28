@@ -6,23 +6,27 @@
     order_stops.py trip.json --day 3 --offline           straight-line estimate, no network
 
 Only stops between anchors move. Anchors are the first and last stop, any stop with
-`be_by` or `"fixed": true`, any `start`, `overnight` or `airport` stop, a `meal`, and a
-return to the place the day starts from; `"fixed": false` lets those last two move. A
-fixed-time tour therefore stays where it is. Mark a car pick-up, a car return and a
-luggage stop `"fixed": true`: the script can't tell them from sights. Drive times come
-from the public OSRM table service, or from straight-line distance x 1.3 at 80 km/h with
---offline. A drive time entered by hand, such as a gravel road's, beats both, and its leg
-stays on a stop that moves until someone corrects it. This minimises driving only; opening
-hours and sunset are for verify_trip.py, so check the new plan with it.
+`be_by` or `"fixed": true`, any `start`, `overnight` or `airport` stop, both ends of a
+ferry, walk or ride, a `meal`, and a return to the place the day starts from;
+`"fixed": false` lets those last two move. A fixed-time tour therefore stays where it
+is. Mark a car pick-up, a car return and a luggage stop `"fixed": true`: the script
+can't tell them from sights. Drive times come from the public OSRM table service, or from
+straight-line distance x 1.3 at 80 km/h with --offline. A drive time entered by hand, such
+as a gravel road's, beats both, and its leg stays on a stop that moves until someone
+corrects it. This minimises driving only; opening hours and sunset are for verify_trip.py,
+so check the new plan with it.
 """
 import argparse
+import copy
 import math
 import shlex
 import sys
+from collections import Counter
 from datetime import date
 
 import verify_trip as vt
-from route_legs import by_hand, drive_table, exit_code, has_numbers, measured, save_plan
+from route_legs import (by_hand, check_output, drive_table, exit_code, has_numbers, measured,
+                        save_plan)
 
 ANCHOR_KINDS = {"start", "overnight", "airport"}
 EXACT_LIMIT = 12
@@ -32,7 +36,8 @@ WORTHWHILE_MIN = 5  # the edit gate counts a smaller saving as no improvement
 def is_anchor(stops, index):
     stop = stops[index]
     if (index in (0, len(stops) - 1) or stop.get("be_by")
-            or stop.get("kind") in ANCHOR_KINDS):
+            or stop.get("kind") in ANCHOR_KINDS
+            or any(vt.leg_mode(x.get("leg") or {}) != "drive" for x in stops[index:index + 2])):
         return True
     if stop.get("fixed") is not None:
         return stop["fixed"]
@@ -147,8 +152,23 @@ def drop_moved_legs(old_stops, new_stops):
                 stop.pop("leg", None)
 
 
+def closed_notes(places, old_days, new_days):
+    """Yield a line for each leg marked `closed` that the new days don't have. Its mark went with
+    it, but the new route may still take that road, perhaps the other way."""
+    def closed(days):
+        return Counter((*measured(leg, prev["place"], stop["place"]), leg["closed"])
+                       for day in days for prev, stop in zip(day["stops"], day["stops"][1:])
+                       for leg in [stop.get("leg") or {}] if leg.get("closed"))
+
+    for start, end, why in closed(old_days) - closed(new_days):
+        start, end = ((places.get(pid) or {}).get("name") or pid for pid in (start, end))
+        yield (f"closed road no longer marked: {start} to {end} ({why}). If a new leg uses it, "
+               'either way, set "closed" there too')
+
+
 def run(args):
     plan, _ = vt.evaluate(args.plan, date.today())
+    check_output(args)
     if not 1 <= args.day <= len(plan["days"]):
         raise vt.PlanError(f"--day {args.day}: choose 1 to {len(plan['days'])}")
     day, places = plan["days"][args.day - 1], plan["places"]
@@ -176,9 +196,12 @@ def run(args):
     if before - after < WORTHWHILE_MIN:
         print(f"saves less than {WORTHWHILE_MIN} min: probably not worth changing")
     if args.write:
+        old_day = copy.deepcopy(day)
         drop_moved_legs(stops, new_stops)
         day["stops"] = new_stops
         save_plan(plan, args.write)
+        for note in closed_notes(places, [old_day], [day]):
+            print(note)
         print(f"wrote {args.write}; next: route_legs.py on it, then verify_trip.py "
               f"{shlex.quote(args.write)} --baseline {shlex.quote(args.plan)}")
     return 0

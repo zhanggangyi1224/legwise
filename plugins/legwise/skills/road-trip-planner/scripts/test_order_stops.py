@@ -102,6 +102,16 @@ class Ordering(unittest.TestCase):
         self.assertEqual(reorder("csab")[0], "csab")
         self.assertEqual(reorder("cab", c={"fixed": True})[0], "cab")
 
+    def test_both_ends_of_a_leg_nobody_drives_stay_in_place(self):
+        # b is the terminal and a the island, so c can't come between them.
+        for leg in ({"mode": "ferry"}, {"mode": "ride", "km": 9, "drive_min": 20},
+                    {"km": 0, "drive_min": 45}):
+            self.assertEqual(reorder("cbac", a={"leg": leg})[0], "cbac")
+            # Before the terminal at b, from where the boat goes to c, stops still move.
+            self.assertEqual(reorder("babc", c={"leg": leg})[0], "abbc")
+        self.assertEqual(reorder("cba", a={"leg": {"mode": "drive"}})[0], "abc")
+        self.assertEqual(reorder("cba", a={"leg": {"km": 0, "drive_min": 1, "ferry_min": 0}})[0],
+                         "abc")
 
     def test_leg_entered_by_hand_beats_the_table(self):
         # c -> a -> b is a zigzag, but the shorter way uses the slow track between a and b too.
@@ -140,6 +150,7 @@ class CommandLine(unittest.TestCase):
                 argv.remove("--offline")
             with mock.patch.object(sys, "argv", argv), \
                     mock.patch.object(rl.urllib.request, "urlopen", router), \
+                    mock.patch.object(rl.time, "sleep"), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = osp.main()
             saved = None
@@ -168,6 +179,21 @@ class CommandLine(unittest.TestCase):
         findings = vt.Checker(saved, vt.date(2026, 11, 1)).run()["findings"]
         self.assertEqual([f["place"] for f in findings if f["check"] == "stale_leg"], ["a"])
 
+    def test_closed_road_that_is_no_longer_marked_is_named(self):
+        def order(stop, **leg):
+            d = with_legs(day("acb"))
+            d["stops"][stop]["leg"].update(closed="bridge out until May", **leg)
+            _, out, _, saved = self.run_order(d, "--day", "1")
+            return out, sum("closed" in stop.get("leg", {}) for stop in saved["days"][0]["stops"])
+        out, marked = order(2)  # A to C, and the new order is A, B, C
+        self.assertEqual(marked, 0)
+        self.assertIn("closed road no longer marked: A to C (bridge out until May). If a new leg "
+                      'uses it, either way, set "closed" there too\n', out)
+        for stop, leg in ((1, {}), (2, {"source": "Park office"})):  # it stays, or is kept
+            out, marked = order(stop, **leg)
+            self.assertEqual(marked, 1)
+            self.assertNotIn("no longer marked", out)
+
     def test_nothing_to_write_is_said(self):
         code, out, _, saved = self.run_order(day("abc"), "--day", "1")
         self.assertEqual((code, saved), (0, None))
@@ -177,6 +203,19 @@ class CommandLine(unittest.TestCase):
         code, _, err, _ = self.run_order(day("cab"), "--day", "1", new="none/new.json")
         self.assertEqual((code, err.count("\n")), (3, 1))
         self.assertIn("cannot write", err)
+
+    def test_plan_itself_is_never_overwritten(self):
+        for new in ("trip.json", "../{}/trip.json"):
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "trip.json")
+                rl.save_plan({"places": PLACES, "days": [day("cab")]}, path)
+                new, err = os.path.join(folder, new.format(os.path.basename(folder))), io.StringIO()
+                argv = ["order_stops.py", path, "--day", "1", "--offline", "--write", new]
+                with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err):
+                    self.assertEqual(osp.main(), 3)
+                with open(path, encoding="utf-8") as handle:
+                    self.assertEqual(json.load(handle)["days"], [day("cab")])
+            self.assertIn("is the plan itself: choose a new file name", err.getvalue())
 
     def test_printed_command_can_be_pasted(self):
         _, out, _, _ = self.run_order(day("cab"), "--day", "1")
