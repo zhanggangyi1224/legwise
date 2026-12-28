@@ -1,94 +1,109 @@
 # Intake: asking enough before planning
 
-Every question here is one a traveller once had to volunteer after a plan was already built. Asking up front prevents a week of rebuilds. Late answers about hotel brand, daily distance, the number of drivers, seasickness, beaches, a sightseeing-free departure day and output language each forced a new version.
+This is for a new plan. A quick check or a trip already under way skips it.
+
+Each question here once came up after a plan was already built and forced a new version: hotel brand, daily distance, the number of drivers, seasickness, beaches, a last day without sightseeing. So ask what is open, and nothing that is already known.
 
 ## How to ask
 
-- Use the AskUserQuestion tool. Each call takes 1–4 questions, and each question takes 2–4 options. "Other" is added automatically, so never add your own "Other" option. Headers can be at most 12 characters.
+- One card is one AskUserQuestion call: 1–4 questions with 2–4 options each. "Other" is added automatically, so never add your own. Headers can be at most 12 characters. Without that tool, ask the same questions as one short numbered list.
+- **At most 5 cards** for a long trip, card 0 included. **At most 2 for a trip of 1–3 days:** card 1, then one with Vehicle, Drivers, Daily km and Avoid. Whatever doesn't fit becomes a stated assumption.
+- Before each card, cross out what the traveller already said or provided, such as a pasted itinerary, a booking or a ticket, and fill the free places from the next card. Skip a card with nothing left.
 - Write the questions and options in the language the traveller writes in. When that isn't the destination's language, add the place name as local maps show it in brackets.
-- Before each round, cross out anything the traveller already said or provided, such as a pasted itinerary, a booking or a ticket. Ask only what is still open. A round with nothing left is skipped.
-- Build options from what you know about this trip: real cities on their route, the local currency, sensible distances for the country. Put the option you'd recommend first and mark it "(Recommended)" in the traveller's language. Use `multiSelect: true` only where answers combine, such as interests or things to avoid.
-- For a free-form answer like the exact start and end cities, still offer 2–4 likely choices from context. The traveller can type the real answer under "Other". If there is no context to build options from, ask in plain text instead.
-- Normally 3–4 rounds, never more than 5. Once the plan exists, ask only about the change at hand.
-- After the last round, read back a short summary of the requirements before routing anything. List hard limits separately from preferences. Record the answers in the plan's `preferences` block and its `hard_constraints`.
+- Build the options from what you know about this trip: real cities on the route, the local currency, sensible distances for the country. Put the one you'd recommend first and mark it "(Recommended)" in the traveller's language. Use `multiSelect: true` only where answers combine, such as interests or things to avoid.
+- For a free-form answer, such as the exact start and end cities, still offer 2–4 likely choices from context. If there is no context to build them from, ask in plain text.
+- After the last card, read back a short summary before routing anything: hard limits, preferences, and "I'm assuming ..." with the defaults below. Record the answers in `hard_constraints` and `preferences`.
+- Once the plan exists, ask only about the change at hand.
 
-## Round 0: choosing the destination or route (only if undecided)
+## Card 0: choosing the destination or route (only if undecided)
 
-Skip this if the traveller already named a route. If they only gave a region, a time window or a feeling ("somewhere scenic for 10 days in December"), shape 2–3 real route options first. One real trip only settled after switching between three routes (Adelaide→Perth, Christchurch→Auckland, Wellington→Auckland). It switched because of a one-way rental fee and a fixed flight, both of which could have been checked before any day-by-day planning.
+Skip this if the traveller already named a route. If they only gave a region, a time window or a feeling ("somewhere scenic for 10 days in December"), shape 2–3 real route options first. A one-way rental fee or one fixed flight can rule out a whole route, and both can be checked before any day-by-day planning.
 
 For each option, research:
 
 - **One-way rental:** cost for those dates, from a real quote. Often the deciding number.
-- **Flights:** into the start and out of the end, from where the travellers actually come from and go to. A single daily flight can fix the first day's timing.
-- **Total km and longest day:** at the traveller's pace, from a rough route_legs run.
+- **Flights:** into the start and out of the end, from where the travellers come from and go to. A single daily flight can fix the first day's timing.
+- **Total km and longest day:** at the traveller's pace, from a rough `route_legs.py` run.
 - **Season on these dates:** weather, closures, school holidays, events that fill towns.
-- **Hotel brand coverage:** whether the traveller's chosen brand has hotels along the way.
+- **Hotel brand coverage:** whether the traveller's brand has hotels along the way.
 - **Signature sights:** what matches their interests.
 
-Then ask one AskUserQuestion with each route as an option. Each option's `description` gives its position and trade-off in one line, for example "cheapest rental, fewer brand hotels, two 550 km days". Put your recommendation first. Use `preview` to show a short day-by-day outline of each route so the traveller can compare them side by side. Once they pick, continue with Round 1, skipping what the choice already settled.
+Then ask one question with each route as an option, your recommendation first. The option's `description` gives its trade-off in one line, for example "cheapest rental, fewer brand hotels, two 550 km days", and its `preview` a short day-by-day outline, so that they can compare the routes side by side. Continue with card 1, without what the choice already settled.
 
-## Round 1: trip skeleton
+## Card 1: the trip
 
 | Header | Question | Options to adapt |
 |---|---|---|
 | Route | Where do you start and finish the drive? | One-way A→B (name real cities) · Loop from A · Not sure yet, suggest one |
-| Dates | Which dates, and does the first night start at the arrival city? | Exact dates from context · "Flexible ±1 day" |
-| Travellers | Who is travelling? | Adults only · Family with children (ask ages: car seats, walk length, child pricing) · Group of friends · Older travellers or limited mobility |
-| Drivers | How many people will drive? | Only one driver · Two sharing · More |
-| Licence | What licence does each driver hold? | Full local licence · Full overseas licence in English · Not in English (needs a permit or translation) · Provisional or learner |
+| Dates | Which dates, and does the first night start at the arrival city? | Exact dates from context · Flexible by a day |
+| Travellers | Who is travelling? | Adults only · Family with children (ask ages: car seats, walk length, child prices) · Group of friends · Older travellers or limited mobility |
+| Booked | What's already booked? (multiSelect) | Flights · Rental car · Some hotels · Nothing yet |
 
-This round has five questions, so split it across two AskUserQuestion calls (each call takes four at most). Also ask in this round, or the next if this one is full: do all travellers fly in and out together? Options: same flights both ways · same in, different out · different both ways. Different departures change the last day, car return times and who is in the car.
+Ask them to paste or attach anything booked. Those are fixed points: plan around them instead of deciding them again.
 
-## Round 2: hotels
+## Card 2: car, drivers and flights
+
+| Header | Question | Options to adapt |
+|---|---|---|
+| Vehicle | What will you drive? | Rental car · Own car · Campervan or motorhome · Electric car |
+| Drivers | How many people will drive? | Only one · Two sharing · More |
+| Licence | Which licence does each driver hold, and in which country do you live? | Licence of the country you'll drive in · Foreign licence in English · Foreign, not in English (needs a permit or translation) · Provisional or learner |
+| Flights | Do you all fly in and out together? | Same flights both ways · Same in, different out · Different both ways · No flights |
+
+- The country decides park fees and passes with resident prices. For a trip at home in their own car, take a full local licence as given.
+- Work out `vehicle.range_km` from the vehicle. For a campervan or an electric car, read those lines in `research.md`.
+- With one driver, say so in every long-day warning, and suggest a break every 2 hours.
+- If someone leaves separately, the plan needs more than the car's timeline: see "Travellers who leave separately" in `plan-format.md`.
+
+## Card 3: hotels and distance
 
 | Header | Question | Options to adapt |
 |---|---|---|
 | Hotel brand | Which hotel brands or loyalty programs should I favour? (multiSelect) | Accor (ALL: Novotel, Mercure, ibis, Pullman…) · Marriott Bonvoy · IHG / Hilton / Hyatt · No preference, motels are fine |
-| Brand rule | How strict is that? | As many brand nights as possible, others where the brand has no hotel (Recommended) · Brand only, change the route to fit · Price first |
 | Room | What room do you need? | Two beds (twin or 2 queens) · One bed · Two rooms or family room |
 | Budget | Hotel budget per night, in the local currency? | Three tiers sized to the country · No limit |
+| Daily km | The most you want to drive in a day? | Values sized to the route, such as ≤300 · ≤400 · ~500 · 500–600 km |
 
-Save the chosen brands as `preferences.hotel_brands`, and record each stay's chain in `stay.brand`. Before promising brand nights, check where the brand really has hotels along the route, using the chain's own site. Where it has none, offer the trade-off as a question, such as one non-brand night that reaches a must-see versus staying on brand.
+For a campervan, ask about campsites and holiday parks instead of brand and room.
 
-## Round 3: driving rhythm
+## Card 4: rhythm
 
 | Header | Question | Options to adapt |
 |---|---|---|
-| Daily km | The most you want to drive in a day? | Values sized to the route, such as ≤300 · ≤400 · ~500 · 500–600 km |
+| Brand rule | How strict is the brand wish? (Ask this only if they named one) | As many brand nights as possible, others where the brand has no hotel (Recommended) · Brand only, change the route to fit · Price first |
 | Pace | How full should the days be? | As many sights as possible, early starts · Balanced · Relaxed, with rest days |
-| Base | Move every night, or stay put? | New hotel most nights · Bases of 2–3 nights with day trips · Mix |
-| Dark | Driving after dark? | Never after sunset (Recommended) · Short lit town stretches are fine |
+| After dark | Driving after dark? | Never after sunset (Recommended) · Short lit town stretches are fine · Fine on motorways and main roads |
+| Last day | On the day you fly out: | No sightseeing (Recommended) · Sights only if there's time before the flight |
 
-With one driver, say so in every long-day warning, and suggest a break every 2 hours. Save a Base answer of 2–3 nights as `preferences.min_nights_per_stop: 2`, so that `choose_nights.py` prefers fewer hotels.
+What these answers become in the plan:
 
-## Round 4: interests and things to avoid
+- **Brand:** the names in `preferences.hotel_brands`, and the chain in each `stay.brand`. Price first: `"brand_rule": "price_first"`, which makes `choose_nights.py` rank by cost, and "price first" in the `brand_note` of a cheaper night elsewhere. Before promising brand nights, check on the chain's own site where it really has hotels along the route. Where it has none, offer the trade-off as a question, such as one other night that reaches a must-see.
+- **After dark:** "never" is the default. Lit town stretches: `night_ok: true` on those legs only. Motorways and main roads: `night_ok: true` on those legs, and `rules.night_ok_max_min` raised to the longest run of them, such as 240 (a leg counts in full, even if only its end is dark). Other roads then still fail after sunset, as they should: animals, no lighting, no help nearby. Only someone who says that any road is fine gets `no_drive_after_sunset: false` and `no_drive_before_sunrise: false`.
+- **Last day:** no sightseeing becomes a `no_visits_on` constraint.
+
+## Card 5: interests and the document
 
 | Header | Question | Options to adapt |
 |---|---|---|
 | Interests | What do you most want to see? (multiSelect) | Pick 4 that fit the region: landscapes and lookouts · geothermal, caves or wildlife · culture, history and museums · cities and food |
 | Avoid | Anything to avoid? (multiSelect) | Boats or ferries (seasickness) · Beaches · Long or steep walks · Expensive guided tours |
-| Tours | Fixed-time tours: | Book ahead for a fixed slot · Decide on the day where walk-up works · Show me the list first |
-| Last day | On the day you fly out: | No sightseeing (Recommended) · Sights only if there's time before the flight |
+| Diet | Any food needs? | None · Vegetarian or vegan · Halal or kosher · Allergy (say which) |
+| Output | What should the final plan be? | Short phone-friendly Markdown · Detailed PDF · Web page · Summary in chat |
 
-Turn each "avoid" into an `avoid_tag` constraint, and tag every visit place. A "last day" answer of no sightseeing becomes `no_visits_on`.
+- Turn each "avoid" into an `avoid_tag` constraint, and tag every place visited.
+- Recommend the output from context: reading on the road suggests phone Markdown, printing or sharing a PDF. Never default to PDF. Save it in the plan's `report` block.
+- **Language of the document:** don't ask someone who writes in English. Say in the read-back that the document will be in English and that they can name another language. For anyone else, ask it in a free place: the language they write in, with local place names (Recommended) · English.
 
-## Round 5: what's booked and what you deliver
+## Defaults to read back instead of asking
 
-| Header | Question | Options to adapt |
-|---|---|---|
-| Booked | What's already booked? (multiSelect) | Flights · Rental car · Some hotels · Nothing yet |
-| Language | Language for the document? (Replies follow the language they write in.) | The language they're writing in, with local place names (Recommended) · English, if that's different · Other (they type any language). Don't add a language they haven't used: "Other" covers the rest |
-| Output | What should the final plan be? | Short phone-friendly Markdown · Detailed PDF · Web page · Summary in chat. Recommend from context: reading on the road suggests phone Markdown, printing or sharing suggests a PDF. Never default to PDF |
-| Scope | Which parts should the plan cover? | Only the driving part · Also flights and transfers around it |
-
-Also ask, or infer from earlier answers, whether they want a short or detailed document, and whether any of the seven fixed sections should be left out. Save all of these output choices in the plan's `report` block, which `render_report.py` reads.
-
-Ask for anything booked to be pasted or attached. Booked items are fixed points, so plan around them instead of re-deciding them.
+- **The car's range:** 500 km for an ordinary petrol car, unless they know better.
+- **Hotels:** a new one most nights. Someone who wants bases of 2–3 nights gets `preferences.min_nights_per_stop: 2`, so that `choose_nights.py` prefers fewer hotels. Suggest it for a relaxed pace.
+- **Fixed-time tours:** booked ahead, and shown to them before they book.
+- **Scope:** the driving part. Flights and transfers count only as fixed points.
+- **Document:** brief on a phone, full in a PDF, with all seven sections.
 
 ## Questions to ask at the right moment
 
-These aren't intake questions, but ask them when they come up, because each one went wrong once:
-
-- **Before detailed routing:** a real one-way rental quote. One-way fees can make a whole route unaffordable, and one route was abandoned for that reason. Also check the pick-up branch's hours against the flight's arrival time.
+- **Before detailed routing:** a real one-way rental quote. The fee can make a whole route unaffordable. Also check the pick-up branch's hours against the flight's arrival.
 - **Before fixing a tour time:** the real slot list. Ask the traveller to paste the booking page's available times rather than assuming a schedule.
-- **Before offering alternatives:** ask as an AskUserQuestion with 2–4 concrete options, each with its time and distance effect. Don't write a lettered list in chat.
+- **Before offering alternatives:** one question with 2–4 concrete options, each with its effect on time and distance, not a lettered list in chat (unless the question tool is missing).
