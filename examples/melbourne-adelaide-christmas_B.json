@@ -1,0 +1,186 @@
+{
+  "trip": {
+    "name": "Plan B for 24 December: inland to Port Campbell",
+    "travellers": 3,
+    "about": "Fictional example, planned as of 9 November 2026 like the trip it belongs to: its facts carry that check date, but were looked up or checked again on 29 December 2026. It replaces only 24 December. The tank filled in Colac lasts to Mount Gambier on 26 December, where the main plan refuels."
+  },
+  "vehicle": {
+    "type": "One-way rental, mid-size car or SUV (2WD), child seat fitted",
+    "range_km": 600
+  },
+  "rules": {
+    "sunset_buffer_min": 60,
+    "no_drive_after_sunset": true,
+    "no_drive_before_sunrise": true
+  },
+  "places": {
+    "gee": {
+      "name": "Geelong waterfront",
+      "query": "Eastern Beach, Geelong, Victoria",
+      "tz": "Australia/Melbourne",
+      "tags": [],
+      "lat": -38.1462599,
+      "lon": 144.3683812
+    },
+    "col": {
+      "name": "Colac",
+      "query": "Murray Street, Colac, Victoria, Australia",
+      "tz": "Australia/Melbourne",
+      "tags": [],
+      "lat": -38.3396268,
+      "lon": 143.591045,
+      "matched": "Murray Street, Colac, Victoria, 3250, Australia",
+      "geocoded_from": "Murray Street, Colac, Victoria, Australia"
+    },
+    "cob": {
+      "name": "Cobden",
+      "query": "Cobden, Victoria, Australia",
+      "tz": "Australia/Melbourne",
+      "tags": [],
+      "lat": -38.3282494,
+      "lon": 143.07788,
+      "matched": "Cobden, Victoria, Australia",
+      "geocoded_from": "Cobden, Victoria, Australia"
+    },
+    "pca": {
+      "name": "Port Campbell",
+      "query": "Port Campbell, Victoria",
+      "tz": "Australia/Melbourne",
+      "lat": -38.6196293,
+      "lon": 142.995366,
+      "tags": []
+    }
+  },
+  "hard_constraints": [
+    {
+      "id": "c1",
+      "nl": "At most 350 km in any day",
+      "type": "max_daily_km",
+      "params": {
+        "km": 350
+      }
+    },
+    {
+      "id": "c2",
+      "nl": "No more than about 4 hours of driving a day",
+      "type": "max_daily_drive_min",
+      "params": {
+        "minutes": 240
+      }
+    },
+    {
+      "id": "c3",
+      "nl": "Off the road at least 1 hour before sunset, no driving before sunrise (kangaroos)",
+      "type": "manual",
+      "confirmed": "Enforced by rules.sunset_buffer_min = 60 and no_drive_before_sunrise in the checker"
+    },
+    {
+      "id": "c6",
+      "nl": "No unsealed (gravel) roads: the rental contract forbids them",
+      "type": "avoid_tag",
+      "params": {
+        "tag": "unsealed_road"
+      }
+    }
+  ],
+  "facts": [
+    {
+      "id": "b1",
+      "claim": "BP Colac, 5 Murray Street, open 24 hours",
+      "status": "verified",
+      "source": "https://map.bp.com/en-US/AU/gas-station/colac/bp-colac-murray-st/0186",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "b2",
+      "claim": "Woolworths Colac, 2-16 Bromfield Street, listed as open 07:00-22:00 every day; nothing said about Christmas Eve",
+      "status": "verified",
+      "source": "https://www.openinghoursau.com/woolworths-colac",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f15",
+      "claim": "Cobden-Port Campbell Road: landslip works with one lane and delays of up to 5 minutes, due to finish in late 2026",
+      "status": "verified",
+      "source": "https://transport.vic.gov.au/news-and-resources/projects-hub/barwon-south-west/cobden-port-campbell-road-landslip-works",
+      "checked": "2026-11-09",
+      "topic": "roads"
+    }
+  ],
+  "days": [
+    {
+      "date": "2026-12-24",
+      "depart": "10:30",
+      "title": "Plan B: inland to Port Campbell",
+      "stops": [
+        {
+          "place": "gee",
+          "kind": "start",
+          "short": "Check VicTraffic again."
+        },
+        {
+          "place": "col",
+          "kind": "fuel",
+          "dwell_min": 75,
+          "hours": "always",
+          "refuel": true,
+          "short": "BP, 5 Murray St. Lunch, and food for Christmas Day at Woolworths, 2-16 Bromfield St: most shops shut 25 Dec.",
+          "leg": {
+            "km": 75.9,
+            "drive_min": 67,
+            "via": [
+              "M1 (65 km)"
+            ],
+            "ferry_min": 0,
+            "from": "gee",
+            "to": "col",
+            "source": "OSRM demo server (OSM data), 2026-12-29"
+          }
+        },
+        {
+          "place": "cob",
+          "kind": "pass",
+          "leg": {
+            "km": 49.5,
+            "drive_min": 41,
+            "via": [
+              "A1 (23 km)",
+              "C149 (24 km)"
+            ],
+            "ferry_min": 0,
+            "from": "col",
+            "to": "cob",
+            "source": "OSRM demo server (OSM data), 2026-12-29"
+          }
+        },
+        {
+          "place": "pca",
+          "kind": "overnight",
+          "short": "Overnight. Landslip works south of Cobden: one lane, up to 5 min.",
+          "leg": {
+            "km": 40.1,
+            "drive_min": 35,
+            "via": [
+              "C164 (37 km)"
+            ],
+            "ferry_min": 0,
+            "from": "cob",
+            "to": "pca",
+            "source": "OSRM demo server (OSM data), 2026-12-29"
+          }
+        }
+      ],
+      "stay": {
+        "name": "Port Campbell Motor Inn",
+        "place": "pca",
+        "status": "unbooked",
+        "source": "https://au.hotels.com/ho403643/port-campbell-motor-inn-port-campbell-australia",
+        "book_by": "2026-11-16",
+        "room": "Family room: 1 queen + 3 singles",
+        "check_in_until": "18:30",
+        "check_in_from": "14:30",
+        "sleeps": 5
+      }
+    }
+  ]
+}

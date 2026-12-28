@@ -2,7 +2,7 @@
   "trip": {
     "name": "Melbourne to Adelaide by the Great Ocean Road, Christmas 2026",
     "travellers": 3,
-    "about": "Fictional example, planned as of 9 November 2026: its facts carry that check date. They were checked again on 29 December 2026 for release 1.2.0."
+    "about": "Fictional example, planned as of 9 November 2026: its facts carry that check date, but were looked up or checked again on 29 December 2026."
   },
   "vehicle": {
     "type": "One-way rental, mid-size car or SUV (2WD), child seat fitted",
@@ -163,11 +163,13 @@
     },
     "boi": {
       "name": "Bay of Islands lookout",
-      "query": "Bay of Islands Coastal Park, Peterborough, Victoria",
+      "query": "Bay of Islands, Peterborough, Victoria, Australia",
       "tz": "Australia/Melbourne",
       "tags": [],
-      "lat": -38.5192227,
-      "lon": 142.7197798
+      "lat": -38.5848745,
+      "lon": 142.827317,
+      "matched": "Bay of Islands, Great Ocean Road, Peterborough, Victoria, 3270, Australia",
+      "geocoded_from": "Bay of Islands, Peterborough, Victoria, Australia"
     },
     "war": {
       "name": "Warrnambool",
@@ -560,6 +562,21 @@
       "checked": "2026-11-09"
     },
     {
+      "id": "f12b",
+      "claim": "Great Ocean Road between Princetown Road and Plantation Road, by the Twelve Apostles: safety barrier works from 5 Oct 2026 for up to three months, one lane and 40 km/h while crews work, two lanes after hours",
+      "status": "verified",
+      "source": "https://transport.vic.gov.au/news-and-resources/projects-hub/barwon-south-west/great-ocean-road-safety-barriers",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f12c",
+      "topic": "roads",
+      "claim": "Roads checked for 23-28 Dec 2026: works on the Great Ocean Road at Fairhaven (f12) and by the Twelve Apostles (f12b); works on the Princes Highway in SA at Millicent, Tantanoola and Poltalloch, listed until 16 Dec; nothing found for the Portland-Nelson Road or the Southern Ports Highway. Agricultural Bureau Drive, a minor road near Millicent, is sealed (OpenStreetMap)",
+      "status": "verified",
+      "source": "https://traffic.sa.gov.au/",
+      "checked": "2026-11-09"
+    },
+    {
       "id": "f13",
       "claim": "Umpherston Sinkhole visitor hub open 10:00-15:00 daily, closed Christmas Day",
       "status": "verified",
@@ -631,13 +648,19 @@
           "kind": "overnight",
           "refuel": true,
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "mel",
+            "to": "gee",
             "km": 78.3,
             "drive_min": 67,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "mel",
-            "to": "gee"
+            "via": [
+              "M80 (13 km)",
+              "M1 (45 km)",
+              "A10 (11 km)"
+            ],
+            "ferry_min": 0
           },
-          "short": "Drop bags at the hotel desk: rooms from 15:00. Afternoon on the waterfront and Eastern Beach."
+          "short": "Drop bags at the hotel desk. Afternoon on the waterfront and Eastern Beach."
         }
       ],
       "stay": {
@@ -647,7 +670,8 @@
         "status": "unbooked",
         "source": "https://www.ihg.com/holidayinn/hotels/us/en/geelong/gexgl/hoteldetail",
         "check_in_until": "always",
-        "book_by": "2026-11-16"
+        "book_by": "2026-11-16",
+        "check_in_from": "15:00"
       },
       "title": "Land, pick up car, Geelong"
     },
@@ -666,11 +690,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "gee",
+            "to": "bel",
             "km": 30.8,
             "drive_min": 36,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "gee",
-            "to": "bel"
+            "via": [
+              "C134 (14 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Surf lookout. Skip if running late."
         },
@@ -681,11 +709,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "bel",
+            "to": "spl",
             "km": 19.8,
             "drive_min": 23,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "bel",
-            "to": "spl"
+            "via": [
+              "B100 (18 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Lighthouse from outside."
         },
@@ -696,11 +728,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "spl",
+            "to": "arch",
             "km": 7.1,
             "drive_min": 12,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "spl",
-            "to": "arch"
+            "via": [
+              "B100 (5 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Photo stop."
         },
@@ -711,11 +747,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "arch",
+            "to": "lor",
             "km": 13.9,
             "drive_min": 20,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "arch",
-            "to": "lor"
+            "via": [
+              "B100 (13 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Lunch and the beach."
         },
@@ -726,13 +766,17 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "lor",
+            "to": "ken",
             "km": 22.3,
             "drive_min": 24,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "lor",
-            "to": "ken"
+            "via": [
+              "B100 (22 km)"
+            ],
+            "ferry_min": 0
           },
-          "short": "Wild koalas. Park at the Kafe Koala store and WALK up Grey River Rd (dirt road: don't drive it)."
+          "short": "Wild koalas. Park at the Kafe Koala store and WALK up Grey River Rd (dirt: don't drive it)."
         },
         {
           "place": "apb",
@@ -744,13 +788,17 @@
           ],
           "refuel": true,
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "ken",
+            "to": "apb",
             "km": 22.8,
             "drive_min": 23,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "ken",
-            "to": "apb"
+            "via": [
+              "B100 (23 km)"
+            ],
+            "ferry_min": 0
           },
-          "short": "Ampol, 177 Great Ocean Rd. Then food for Christmas Day at the IGA: most shops shut 25 Dec."
+          "short": "Ampol, 177 Great Ocean Rd. Then Christmas food at the IGA: most shops shut 25 Dec."
         },
         {
           "place": "mai",
@@ -759,11 +807,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "apb",
+            "to": "mai",
             "km": 16.9,
             "drive_min": 17,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "apb",
-            "to": "mai"
+            "via": [
+              "B100 (17 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "800 m rainforest boardwalk, ~30 min."
         },
@@ -771,13 +823,17 @@
           "place": "pca",
           "kind": "overnight",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "mai",
+            "to": "pca",
             "km": 79.8,
             "drive_min": 73,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "mai",
-            "to": "pca"
+            "via": [
+              "B100 (80 km)"
+            ],
+            "ferry_min": 0
           },
-          "short": "Overnight."
+          "short": "Roadworks near the Twelve Apostles may leave one lane."
         }
       ],
       "stay": {
@@ -789,7 +845,8 @@
         "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
         "room": "Family room: 1 queen + 3 singles",
-        "check_in_until": "18:30"
+        "check_in_until": "18:30",
+        "sleeps": 5
       },
       "title": "Great Ocean Road: Torquay to Port Campbell"
     },
@@ -808,11 +865,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "pca",
+            "to": "gib",
             "km": 12.4,
             "drive_min": 11,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "pca",
-            "to": "gib"
+            "via": [
+              "B100 (12 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Steps to the beach under the cliffs."
         },
@@ -826,11 +887,13 @@
           ],
           "booking": "required",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "gib",
+            "to": "twa",
             "km": 0.7,
             "drive_min": 1,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "gib",
-            "to": "twa"
+            "via": [],
+            "ferry_min": 0
           },
           "short": "Book the free 09:00 slot (it also holds your parking).",
           "be_by": "10:00",
@@ -844,11 +907,13 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "twa",
+            "to": "lag",
             "km": 4.3,
             "drive_min": 4,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "twa",
-            "to": "lag"
+            "via": [],
+            "ferry_min": 0
           },
           "short": "Gorge and beach. No booking."
         },
@@ -859,11 +924,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "lag",
+            "to": "lob",
             "km": 15.0,
             "drive_min": 14,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "lag",
-            "to": "lob"
+            "via": [
+              "B100 (14 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Arch lookout."
         },
@@ -873,14 +942,18 @@
           "dwell_min": 15,
           "hours": "always",
           "booking": "none",
+          "short": "Lookout.",
           "leg": {
-            "km": 27.5,
-            "drive_min": 28,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "km": 10.8,
+            "drive_min": 10,
+            "via": [
+              "B100 (11 km)"
+            ],
+            "ferry_min": 0,
             "from": "lob",
-            "to": "boi"
-          },
-          "short": "Lookout."
+            "to": "boi",
+            "source": "OSRM demo server (OSM data), 2026-12-29"
+          }
         },
         {
           "place": "thl",
@@ -888,14 +961,19 @@
           "dwell_min": 90,
           "hours": "always",
           "booking": "none",
+          "short": "Emus, koalas, kangaroos in a crater. Visitor centre closed. BBQ picnic lunch: bring water.",
           "leg": {
-            "km": 50.5,
-            "drive_min": 54,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "km": 62.5,
+            "drive_min": 58,
+            "via": [
+              "B100 (36 km)",
+              "A1 (25 km)"
+            ],
+            "ferry_min": 0,
             "from": "boi",
-            "to": "thl"
-          },
-          "short": "Emus, koalas, kangaroos in a crater. Visitor centre closed. BBQ picnic lunch: bring water."
+            "to": "thl",
+            "source": "OSRM demo server (OSM data), 2026-12-29"
+          }
         },
         {
           "place": "pfy",
@@ -904,11 +982,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "thl",
+            "to": "pfy",
             "km": 17.4,
             "drive_min": 22,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "thl",
-            "to": "pfy"
+            "via": [
+              "A1 (8 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Stroll by the harbour."
         },
@@ -916,11 +998,15 @@
           "place": "por",
           "kind": "overnight",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "pfy",
+            "to": "por",
             "km": 71.8,
             "drive_min": 59,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "pfy",
-            "to": "por"
+            "via": [
+              "A1 (65 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Overnight. Self-cater Christmas dinner, or book a restaurant now."
         }
@@ -934,7 +1020,8 @@
         "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
         "room": "2-bedroom apartment with kitchen: 1 queen + 2 singles",
-        "check_in_until": "21:00"
+        "check_in_until": "21:00",
+        "sleeps": 4
       },
       "title": "Christmas Day: Twelve Apostles and Tower Hill"
     },
@@ -954,11 +1041,15 @@
           "hours": "always",
           "booking": "none",
           "leg": {
-            "km": 105.4,
-            "drive_min": 82,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "source": "OSRM demo server (OSM data), 2026-12-29",
             "from": "por",
-            "to": "blu"
+            "to": "blu",
+            "km": 105.3,
+            "drive_min": 82,
+            "via": [
+              "C192 (96 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Bright blue crater lake."
         },
@@ -972,11 +1063,13 @@
           ],
           "booking": "none",
           "leg": {
-            "km": 5.6,
-            "drive_min": 9,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "source": "OSRM demo server (OSM data), 2026-12-29",
             "from": "blu",
-            "to": "ump"
+            "to": "ump",
+            "km": 5.7,
+            "drive_min": 9,
+            "via": [],
+            "ferry_min": 0
           },
           "short": "Sinkhole garden, free.",
           "hours_for": "2026-12-26",
@@ -995,11 +1088,13 @@
           "refuel": true,
           "short": "Open 24 hours.",
           "leg": {
-            "km": 1.0,
-            "drive_min": 2,
             "from": "ump",
             "source": "OSRM demo server (OSM data), 2026-12-29",
-            "to": "otr"
+            "to": "otr",
+            "km": 1.0,
+            "drive_min": 2,
+            "via": [],
+            "ferry_min": 0
           }
         },
         {
@@ -1010,11 +1105,17 @@
           "booking": "none",
           "short": "Lunch and the beach.",
           "leg": {
-            "km": 135.2,
-            "drive_min": 99,
             "from": "otr",
             "source": "OSRM demo server (OSM data), 2026-12-29",
-            "to": "rob"
+            "to": "rob",
+            "km": 135.2,
+            "drive_min": 99,
+            "via": [
+              "B1 (39 km)",
+              "Agricultural Bureau Drive (11 km)",
+              "B101 (78 km)"
+            ],
+            "ferry_min": 0
           }
         },
         {
@@ -1022,11 +1123,15 @@
           "kind": "overnight",
           "refuel": true,
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "rob",
+            "to": "kin",
             "km": 43.7,
             "drive_min": 35,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "rob",
-            "to": "kin"
+            "via": [
+              "B101 (39 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Overnight. See the Big Lobster. Ampol is at 3 Adelaide Rd.",
           "hours": [
@@ -1044,7 +1149,8 @@
         "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
         "check_in_until": "18:00",
-        "room": "Family room: 1 queen + 2 singles"
+        "room": "Family room: 1 queen + 2 singles",
+        "sleeps": 4
       },
       "title": "Boxing Day: into South Australia"
     },
@@ -1063,24 +1169,33 @@
           "hours": "always",
           "booking": "none",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "kin",
+            "to": "men",
             "km": 146.1,
             "drive_min": 109,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "kin",
-            "to": "men"
+            "via": [
+              "B1 (144 km)"
+            ],
+            "ferry_min": 0
           },
           "short": "Break by Lake Albert. Coorong lagoons beside the road."
         },
         {
           "place": "adl",
           "kind": "overnight",
-          "short": "Drop bags at the hotel desk: rooms from 15:00. Free afternoon.",
+          "short": "Drop bags at the hotel desk. Free afternoon.",
           "leg": {
-            "km": 149.2,
-            "drive_min": 112,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "source": "OSRM demo server (OSM data), 2026-12-29",
             "from": "men",
-            "to": "adl"
+            "to": "adl",
+            "km": 149.2,
+            "drive_min": 111,
+            "via": [
+              "B1 (73 km)",
+              "M1 (70 km)"
+            ],
+            "ferry_min": 0
           }
         }
       ],
@@ -1091,7 +1206,8 @@
         "status": "unbooked",
         "source": "https://www.ihg.com/crowneplaza/hotels/us/en/adelaide/adlad/hoteldetail",
         "book_by": "2026-11-16",
-        "check_in_until": "always"
+        "check_in_until": "always",
+        "check_in_from": "15:00"
       },
       "title": "Coorong to Adelaide"
     },
@@ -1115,11 +1231,15 @@
           "booking": "recommended",
           "short": "Kangaroos and koalas. Queue early for the Koala Close-up, 11:00–12:00.",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "adl",
+            "to": "cle",
             "km": 18.0,
             "drive_min": 25,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "adl",
-            "to": "cle"
+            "via": [
+              "Greenhill Road (7 km)"
+            ],
+            "ferry_min": 0
           },
           "hours_for": "2026-12-28",
           "closed_on": [
@@ -1138,11 +1258,16 @@
           "booking": "none",
           "short": "Beach, playground, lunch. Leave by 15:00.",
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "cle",
+            "to": "gle",
             "km": 27.3,
             "drive_min": 36,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "cle",
-            "to": "gle"
+            "via": [
+              "M1 (8 km)",
+              "A3 (9 km)"
+            ],
+            "ferry_min": 0
           },
           "hours_for": "2026-12-28"
         },
@@ -1152,11 +1277,13 @@
           "be_by": "16:00",
           "refuel": true,
           "leg": {
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "from": "gle",
+            "to": "adla",
             "km": 5.6,
             "drive_min": 9,
-            "source": "OSRM demo server (OSM data), 2026-11-09",
-            "from": "gle",
-            "to": "adla"
+            "via": [],
+            "ferry_min": 0
           },
           "short": "Return the car. Flight 18:00."
         }
@@ -1248,8 +1375,9 @@
     },
     {
       "id": "k_12a",
-      "what": "Twelve Apostles free timed entry, 09:00",
+      "what": "Twelve Apostles free timed entry",
       "date": "2026-12-25",
+      "time": "09:00",
       "place": "twa",
       "status": "unbooked",
       "book_by": "2026-11-30",
@@ -1272,7 +1400,8 @@
       "risk": "Great Ocean Road closed or delayed (landslip, works, fire) on 24 Dec",
       "trigger": "VicTraffic and VicEmergency on the evening of 23 Dec",
       "decide_by": "2026-12-23",
-      "plan": "Plan B: Geelong → Colac → Cobden → Port Campbell inland, 166 km, about 2 h 25 (distance and time measured; roadworks south of Cobden can add 5 min). You miss Lorne to Apollo Bay, so buy fuel and Christmas food in Colac",
+      "plan": "Plan B: inland by Colac and Cobden, 166 km, about 2 h 25; leave Geelong at 10:30. You miss Lorne to Apollo Bay, so buy fuel and Christmas food in Colac",
+      "plan_file": "melbourne-adelaide-christmas_B.json",
       "source": "https://traffic.transport.vic.gov.au/ · https://transport.vic.gov.au/news-and-resources/projects-hub/barwon-south-west/cobden-port-campbell-road-landslip-works"
     },
     {
@@ -1286,12 +1415,12 @@
   "prep": {
     "checklist": [
       "Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; unsealed roads are excluded.",
-      "Book the free Twelve Apostles slot and arrive within 1 hour of it.",
-      "Buy Christmas food on 24 Dec in Lorne or Apollo Bay; fill the tank on 24 Dec too.",
+      "Book the free Twelve Apostles slot.",
+      "On 24 Dec, buy Christmas food in Lorne or Apollo Bay and fill the tank.",
       "Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.",
-      "Check VicTraffic and the fire danger rating each evening.",
+      "Check VicTraffic (Traffic SA from 26 Dec) and the fire danger rating each evening.",
       "SA clocks are 30 min behind Victoria from 26 Dec.",
-      "Download offline maps in case phone signal drops on the coast."
+      "Download offline maps. Emergency: 000."
     ],
     "packing": [
       "Sun hats, sunscreen, water bottles",

@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.3.0 (2026-12-30)
+
+Fewer questions, more about the road itself, and use during the trip. Plans in the 1.2.0 format still load, unless a field that is now checked holds another kind of value (see Changed). Before the trip they keep their findings, but may gain some: a budget is unknown until every booked item has a `cost` (0 if it is in `extra_costs`), a `decide_by` date that has passed gives a warning, and coordinates far from the time zone are unknown. Ferries: see Changed. Run `route_legs.py --force` once to get the roads and ferries of legs routed before. Translated reports need the new labels: run `render_report.py --print-labels` again.
+
+### Added
+
+- Quick check: a question about one driving day, or an itinerary to check, gets an answer from the router and the checker without the intake.
+- A trip under way: days before today are no longer checked, but still count for the other requirements. `render_report.py --from DATE` leaves them out, and `days[].fuel_left_km` sets what is in the tank that morning. `choose_nights.py` keeps the nights before today, and takes `--today` too.
+- `route_legs.py` records and prints the roads of each drive (`via`), ferries inside a drive (`ferry`, `ferry_min`), the place each name matched (`matched`) and map points more than 1 km from a road (`off_road_km`).
+- Leg fields `mode` (`drive`, `ferry`, `walk`, `ride`) and `closed`. A plan that uses a closed road fails.
+- One reminder about ferries and one about seasonal closures, roadworks and gravel, until a fact with `topic` `ferry` or `roads` records the check.
+- `contingencies[].plan_file`: the backup plan is checked with the main plan. It gives a warning if it fails or leaves open something the main plan doesn't, and the report calls it checked only if it passes. A `decide_by` date that has passed gives a warning.
+- Stays: `check_in_from`, `check_out_by`, `sleeps` and `due_on_arrival`, with a warning for an early arrival or too few beds.
+- Bookings: `time`, `cost`, `currency` and `paid`. A booked item fails if the plan arrives after its time, or has already left, and `max_budget` counts the cost. An edit that changes the time of a held booking needs `--dropped`, as for its date.
+- `days[].claimed_drive_min`, the driving time an itinerary states. It gives a warning when the drive takes longer than that, and the report prints both figures.
+- `choose_nights.py` shows what each option costs. With `"brand_rule": "price_first"` the cheapest comes first.
+- Coordinates that don't match the place's time zone are unknown, which catches swapped numbers and the wrong continent.
+- `ROAD_TRIP_NOMINATIM` and `ROAD_TRIP_OSRM`, to use other servers.
+- The example trip has a backup plan as its own file.
+
+### Changed
+
+- `time` on a booking, `mode`, `ferry` and `closed` on a leg, and `sleeps` and `check_in_from` on a stay are now checked. Another kind of value there, such as "10:00-10:30", "2 adults" or `true` for a ferry's name, ends in exit code 3: correct it, or rename the field to `x_...`.
+- Ferries, walks and rides no longer count as driving, for a daily limit, fuel, breaks or daylight, and get no drive buffer. They need no `night_ok`.
+- `avoid_tag` with `ferry` or `boat` also fails on a ferry inside a drive, and is unknown while a leg doesn't say.
+- The intake has at most 5 rounds, or 2 for a trip of one to three days. It also asks about the vehicle, diet and country of residence. The rest are defaults that are read back.
+- `SKILL.md` is shorter. The research steps moved to `references/research.md`.
+- `choose_nights.py` keeps a stop with `"fixed": true` on its day.
+- `route_legs.py --force` keeps legs entered by hand and names them. To route one, delete it.
+- When a place's `query` changes, it is looked up again and the drives beside it are measured again. For a place looked up before 1.3.0, first delete its `lat`, `lon` and the legs beside it.
+- `verify_trip.py --baseline`, `order_stops.py --write`, `choose_nights.py --write` and `render_report.py --out` refuse the plan's own file.
+- When a day is less than 25% over a driving limit, the failure says that the time is a router estimate to check first.
+- The report's label "Suspicious drive time" is now "Slow road, allow extra time".
+- The README links the usage policies of the map services.
+
+### Fixed
+
+- Requests to one map service start at least 1.1 seconds apart in all three scripts. OSRM could get more than the one a second it allows.
+- The default User-Agent names the skill, and nothing suggests putting an email address in `ROAD_TRIP_UA`.
+- `route_legs.py` saves after each result, so a run that a time limit cuts short isn't lost.
+- The report no longer says "Drive here" for a ferry, a walk or a ride.
+- On a day that ends with a night ferry, the report prints the same sunset as the checker, the one where the last drive ends, not the one at the port of arrival.
+- Coordinates that are no numbers, or off the globe, end `route_legs.py` with the place's name before any request.
+- A place that isn't found gives a hint on how to word `query`.
+- Costs in the report keep their cents.
+- A stay's `ref` written as a number no longer stops the report.
+- The example's Bay of Islands stop was in the middle of a coastal park, away from any road. Its drives are measured again.
+
 ## 1.2.0 (2026-12-29)
 
 The checker, the edit check and the report no longer say "fine" when it isn't. Plans in the 1.1.1 format still load, but may show findings that were missed before. Translated reports need new labels: run `render_report.py --print-labels` again.
