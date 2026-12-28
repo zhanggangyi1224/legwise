@@ -1,8 +1,8 @@
 # Evaluation report
 
-Two blind comparisons of `road-trip-planner` (this release) against four other travel skills, an earlier version of itself, and a no-skill baseline. Everything needed to check the scores is in this folder.
+Two blind comparisons of `road-trip-planner` 1.1.0 against four other travel skills, an earlier version of itself, and a no-skill baseline. Later versions haven't been tested this way. The prompts, rubric, answers, outputs and letter mapping are here, so you can grade the plans again. The graders' scores for each item are not included, and nor are the Claude model and the versions of the other skills, so the runs can't be repeated exactly.
 
-**Short version:** `road-trip-planner` scored highest in both rounds, and in both the grader said it would hand the traveller this plan. Part of the lead comes from the questions it asks before planning. On plan quality alone it also came first, but narrowly. Version 1.1.0 was tuned to fix weaknesses found on these same two tasks, so read the results as "fixed what the graders found", not as proof of a general lead.
+**Short version:** `road-trip-planner` scored highest in both rounds, and in both the grader said it would hand the traveller this plan. Most of the lead comes from the questions it asks before planning. On plan quality alone it is level with no skill (16.5 against 16, within the grading noise described under Caveats). Version 1.1.0 was tuned to fix weaknesses found on these same two tasks, so read the results as "fixed what the graders found", not as proof of a general lead.
 
 ## Method
 
@@ -82,7 +82,7 @@ The grader would hand the traveller the road-trip-planner plan: the shortest, tw
 
 road-trip-planner is the slowest and most expensive run. Its intake has more questions, it runs scripts, and it now researches every night's lodging.
 
-## How this version was reached
+## How version 1.1.0 was reached
 
 - **1.0.0 runs** scored 15.5 (round 1) and 14.5 (round 2), the highest totals. But both graders would have handed the traveller a different plan. They found:
   - hotels left as "to choose";
@@ -107,9 +107,9 @@ road-trip-planner is the slowest and most expensive run. Its intake has more que
 
 ## Re-running
 
-Use the prompts in `prompts.md`, and grade blind with `rubric.md`. The road-trip-planner unit tests run with:
+Use the prompts in `prompts.md`, and grade blind with `rubric.md`. The road-trip-planner unit tests run with the commands below. Without `reportlab`, the PDF tests are skipped.
 
 ```bash
 cd plugins/legwise/skills/road-trip-planner/scripts
-python3 -m unittest test_verify_trip test_order_stops test_render_report test_choose_nights
+python3 -m unittest
 ```

@@ -4,21 +4,28 @@ Read this once the route has passed the checker. These are the parts of a trip t
 
 ## 1. Booking tracker with book-by dates
 
-List everything that needs action in the plan's `bookings` block. The checker fails an item whose book-by date has passed and isn't booked, warns 7 days ahead, and warns on a payment that isn't confirmed.
+List everything that needs action in the plan's `bookings` block. The checker fails an item that isn't booked by its book-by date, or is already booked for another day than the visit. It warns 7 days ahead, and warns on a payment that isn't confirmed. A room can carry its own `book_by` in `stay` instead.
 
 ```json
 "bookings": [
-  {"id": "k_caves", "what": "Cave tour 12:00 + second cave 13:30, 2 adults", "place": "caves",
+  {"id": "k_caves", "what": "Cave tour 10:40, 2 adults", "place": "caves",
    "date": "2027-03-08", "book_by": "2027-02-20", "status": "booked", "ref": "#EXAMPLE1",
    "source": "https://example.com/caves", "cancel": "changes until 24 h before"},
-  {"id": "k_tour", "what": "Guided tour 15:00", "place": "tour", "date": "2027-03-10",
+  {"id": "k_tour", "what": "Guided tour 14:20", "place": "tour", "date": "2027-03-11",
    "book_by": "2027-03-01", "status": "pending", "ref": "#EXAMPLE2"},
-  {"id": "k_park", "what": "Thermal park entry", "date": "2026-11-30", "status": "walk_up",
-   "source": "official site says tickets at the gate"}
+  {"id": "k_park", "what": "Thermal park entry", "place": "park", "date": "2027-03-09",
+   "status": "walk_up", "source": "official site says tickets at the gate"}
 ]
 ```
 
-`status` is one of `unbooked`, `pending` (ordered, payment not confirmed), `booked` or `walk_up` (sold on the day, with a source saying so).
+The stop holds the session itself, so that the clock waits for the start. For the 45-minute cave tour:
+
+```json
+{"place": "caves", "kind": "visit", "hours": ["10:40", "11:25"], "hours_for": "2027-03-08",
+ "dwell_min": 45, "be_by": "10:25", "booking": "required"}
+```
+
+`status` is one of `unbooked`, `pending` (ordered, payment not confirmed), `booked`, `walk_up` (sold on the day, with a source saying so) or `cancelled`. Give an item its `place`, so that the checker can compare its date with the visit (a flight, ferry or hire car on another day only warns). A pass for several days needs one item for each day: same `ref`, its own `id`. When a sight is dropped, cancel its ticket first and then set `cancelled`.
 
 Work out each `book_by` from evidence, not a general rule:
 

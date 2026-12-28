@@ -59,7 +59,7 @@ Save the chosen brands as `preferences.hotel_brands`, and record each stay's cha
 | Base | Move every night, or stay put? | New hotel most nights · Bases of 2–3 nights with day trips · Mix |
 | Dark | Driving after dark? | Never after sunset (Recommended) · Short lit town stretches are fine |
 
-With one driver, say so in every long-day warning, and suggest a break every 2 hours.
+With one driver, say so in every long-day warning, and suggest a break every 2 hours. Save a Base answer of 2–3 nights as `preferences.min_nights_per_stop: 2`, so that `choose_nights.py` prefers fewer hotels.
 
 ## Round 4: interests and things to avoid
 

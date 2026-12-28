@@ -1,7 +1,8 @@
 {
   "trip": {
     "name": "Melbourne to Adelaide by the Great Ocean Road, Christmas 2026",
-    "travellers": 3
+    "travellers": 3,
+    "about": "Fictional example, planned as of 9 November 2026: its facts carry that check date. They were checked again on 29 December 2026 for release 1.2.0."
   },
   "vehicle": {
     "type": "One-way rental, mid-size car or SUV (2WD), child seat fitted",
@@ -285,6 +286,22 @@
       "tags": [],
       "lat": -34.9803488,
       "lon": 138.5116767
+    },
+    "otr": {
+      "name": "Shell OTR Mount Gambier East",
+      "query": "Ramsay Avenue, Mount Gambier, South Australia",
+      "tz": "Australia/Adelaide",
+      "tags": [],
+      "lat": -37.8327656,
+      "lon": 140.8031927
+    },
+    "maw": {
+      "name": "Mawson Lakes",
+      "query": "Metro Parade, Mawson Lakes, South Australia",
+      "tz": "Australia/Adelaide",
+      "tags": [],
+      "lat": -34.804874,
+      "lon": 138.6125548
     }
   },
   "hard_constraints": [
@@ -338,7 +355,7 @@
       "id": "c7",
       "nl": "Car returned at Adelaide Airport by 16:00 on 28 Dec; sightseeing only until 15:00",
       "type": "manual",
-      "confirmed": "Plan ends at Glenelg 15:00, car return 16:00 (be_by on airport stop)"
+      "confirmed": "Enforced by the checker: the Glenelg stop has hours until 15:00 and the airport stop has be_by 16:00"
     },
     {
       "id": "c8",
@@ -362,42 +379,63 @@
   "facts": [
     {
       "id": "f1",
-      "claim": "Twelve Apostles: booking required for every visit from 16 Oct 2026, free until April 2027; half-hour slots 06:00-19:00; no walk-ups; booking includes a car park. Gibson Steps and Loch Ard Gorge access unchanged",
+      "claim": "Every visit to the Twelve Apostles viewing areas needs a booking from 16 Oct 2026",
+      "status": "verified",
+      "source": "https://www.greatoceanroadauthority.vic.gov.au/Projects/Twelve-Apostles-Visitor-Centre/Industry-Updates",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f1b",
+      "claim": "Booking the Twelve Apostles is free until 12 Apr 2027",
       "status": "verified",
       "source": "https://www.greatoceanroadauthority.vic.gov.au/Projects/Twelve-Apostles-Visitor-Centre",
       "checked": "2026-11-09"
     },
     {
-      "id": "f1b",
-      "claim": "Twelve Apostles slots: half-hourly 6am-7pm, booked ticket needed, boom gate scans QR or plate",
+      "id": "f1c",
+      "claim": "Arrive at the Twelve Apostles from 1 hour before to 1 hour after the booked time",
       "status": "verified",
-      "source": "https://www.standard.net.au/story/9364010/twelve-apostles-launches-new-booking-system-for-visitors/",
+      "source": "https://www.twelveapostles.org.au/terms-and-conditions/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f1d",
+      "claim": "Without a booking you can make one at the Twelve Apostles gate, but may have to wait if the car park is full",
+      "status": "verified",
+      "source": "https://www.ausleisure.com.au/news/new-visitor-centre-to-transform-twelve-apostles-precinct",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f1e",
+      "claim": "Gibson Steps and Loch Ard Gorge need no booking: public access is unchanged",
+      "status": "verified",
+      "source": "https://www.greatoceanroadauthority.vic.gov.au/Projects/Twelve-Apostles-Visitor-Centre",
       "checked": "2026-11-09"
     },
     {
       "id": "f2",
-      "claim": "Twelve Apostles Visitor Centre open Mon-Sun 08:00-20:00",
+      "claim": "Twelve Apostles Visitor Centre open 08:00-20:00, last arrival 19:00",
       "status": "verified",
-      "source": "https://www.twelveapostles.org.au/",
+      "source": "https://www.twelveapostles.org.au/plan-your-visit/",
       "checked": "2026-11-09"
     },
     {
       "id": "f2b",
-      "claim": "Twelve Apostles Visitor Centre open on Christmas Day",
-      "status": "unverified",
-      "source": "https://www.twelveapostles.org.au/",
+      "claim": "Twelve Apostles Visitor Centre open 365 days a year, so also on Christmas Day",
+      "status": "verified",
+      "source": "https://www.greatoceanroadauthority.vic.gov.au/Projects/Twelve-Apostles-Visitor-Centre/Industry-Updates",
       "checked": "2026-11-09"
     },
     {
       "id": "f3",
-      "claim": "Cape Otway Lightstation open Fri-Tue only, closed Christmas Day, tower closed for works: left out (closed 23-25 Dec)",
+      "claim": "Cape Otway Lightstation open Friday to Tuesday only and closed on Christmas Day, so shut 23-25 Dec 2026: left out",
       "status": "verified",
       "source": "https://lightstation.com/operating-hours",
       "checked": "2026-11-09"
     },
     {
       "id": "f4",
-      "claim": "Kennett River koalas are along Grey River Road, an unmade (gravel) road: walk it, don't drive",
+      "claim": "Kennett River koalas are along Grey River Road, a dirt road that starts beside the Kafe Koala store",
       "status": "verified",
       "source": "https://secretmelbourne.com/kennett-river-koala-walk/",
       "checked": "2026-11-09"
@@ -411,14 +449,35 @@
     },
     {
       "id": "f6",
-      "claim": "Tower Hill reserve open 24 h; Worn Gundidj visitor centre 10:00-16:00 except Christmas Day; electric BBQs and toilets near the centre; emus, kangaroos, koalas",
+      "claim": "Tower Hill visitor centre is closed until further notice",
       "status": "verified",
-      "source": "https://www.parks.vic.gov.au/places-to-see/parks/Tower-Hill-Wildlife-Reserve",
+      "source": "https://www.parks.vic.gov.au/places-to-see/parks/tower-hill-wildlife-reserve/things-to-do/tower-hill-visitor-centre",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f6b",
+      "claim": "Tower Hill picnic area has electric barbecues and toilets, but no drinking water taps or bins",
+      "status": "verified",
+      "source": "https://www.parks.vic.gov.au/places-to-see/parks/tower-hill-wildlife-reserve/things-to-do/tower-hill-visitor-centre",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f6c",
+      "claim": "Tower Hill reserve open every day, 24 hours",
+      "status": "verified",
+      "source": "https://www.timeout.com/melbourne/attractions/tower-hill-wildlife-reserve",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f6d",
+      "claim": "Emus, kangaroos and koalas live in Tower Hill reserve",
+      "status": "verified",
+      "source": "https://www.parks.vic.gov.au/places-to-see/parks/tower-hill-wildlife-reserve",
       "checked": "2026-11-09"
     },
     {
       "id": "f7",
-      "claim": "Christmas Day is a restricted trading day in Victoria: only exempt shops (petrol, cafes, restaurants, chemists, small shops) may open; most supermarkets shut",
+      "claim": "On Christmas Day only exempt shops may open in Victoria: chemists, petrol shops, cafes, restaurants, takeaways and small shops",
       "status": "verified",
       "source": "https://business.vic.gov.au/business-information/public-holidays/operating-on-a-public-holiday",
       "checked": "2026-11-09"
@@ -432,37 +491,128 @@
     },
     {
       "id": "f9",
-      "claim": "Cleland Wildlife Park open daily 09:30-17:00 (last entry 16:30); closed Christmas Day and catastrophic fire danger days; entry A$34.50 adult, A$19 child (tourism listing)",
+      "claim": "Cleland Wildlife Park open 09:30-17:00, last entry 16:30",
       "status": "verified",
-      "source": "https://clelandwildlifepark.sa.gov.au/plan-your-visit/opening-hours",
+      "source": "https://www.clelandwildlifepark.sa.gov.au/plan-your-visit/opening-hours",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f9b",
+      "claim": "Cleland closes on Christmas Day, on days of catastrophic fire danger and on some days of extreme weather",
+      "status": "verified",
+      "source": "https://www.clelandwildlifepark.sa.gov.au/plan-your-visit/opening-hours",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f9c",
+      "claim": "Cleland also closes when the fire danger is Extreme with an index of 75 or more, as published at 16:00 the day before",
+      "status": "verified",
+      "source": "https://www.clelandwildlifepark.sa.gov.au/cleland-experiences/koala-experiences/hold-a-koala",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f9d",
+      "claim": "Cleland Koala Close-up: daily 11:00-12:00, first come first served, off if 32 °C or more is forecast",
+      "status": "verified",
+      "source": "https://www.clelandwildlifepark.sa.gov.au/cleland-experiences/koala-experiences/koala-close-up",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f9e",
+      "claim": "Holding a koala at Cleland is only for ages 13 and over, so not for this family",
+      "status": "verified",
+      "source": "https://www.clelandwildlifepark.sa.gov.au/cleland-experiences/koala-experiences/hold-a-koala",
       "checked": "2026-11-09"
     },
     {
       "id": "f10",
-      "claim": "Child aged 4 to under 7: forward-facing seat with inbuilt harness or a booster seat, in the back seat",
+      "claim": "Child aged 4 to under 7: forward-facing seat with inbuilt harness or a booster seat, not in the front seat of a car with two rows",
       "status": "verified",
       "source": "https://www.sa.gov.au/topics/driving-and-transport/roads-and-traffic/seatbelts-and-child-restraints",
       "checked": "2026-11-09"
     },
     {
       "id": "f11",
-      "claim": "IHG hotels near the route: Holiday Inn & Suites Geelong (opened 2023); Adelaide: Crowne Plaza Adelaide, Holiday Inn Express Adelaide City Centre, Hotel Indigo Adelaide Markets, InterContinental. None found in Torquay, Warrnambool, Port Fairy, Mount Gambier or Robe",
+      "claim": "IHG hotels in Geelong: Holiday Inn & Suites Geelong and Crowne Plaza Geelong",
       "status": "verified",
-      "source": "https://www.ihgplc.com/en/news-and-media/news-releases/2023/holiday-inn-and-suites-geelong-opens-in-the-heart-of-victorias-thriving-regional-centre",
+      "source": "https://www.ihg.com/geelong-australia",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f11b",
+      "claim": "IHG hotels in Adelaide include Crowne Plaza Adelaide, Crowne Plaza Adelaide Mawson Lakes, Holiday Inn Express Adelaide City Centre, Hotel Indigo Adelaide Markets and InterContinental Adelaide",
+      "status": "verified",
+      "source": "https://www.ihg.com/destinations/us/en/australia/adelaide-hotels",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f11c",
+      "claim": "No IHG hotel between Geelong and Adelaide: searches of ihg.com for Torquay, Warrnambool, Mount Gambier and Robe found none",
+      "status": "unverified",
+      "source": "https://www.ihg.com/australia",
       "checked": "2026-11-09"
     },
     {
       "id": "f12",
-      "claim": "Great Ocean Road works: Kennett River-Grey River works from late May 2026 (about 4 months); Fairhaven landslip two-way diversion stays through the holiday period",
+      "claim": "Great Ocean Road at Fairhaven: the two-way diversion around the landslip stays through the holiday period",
       "status": "verified",
       "source": "https://www.surfcoast.vic.gov.au/About-us/Road-upgrades-and-works/Anglesea-and-Aireys-Inlet-area-projects/Fairhaven-landslip",
       "checked": "2026-11-09"
     },
     {
       "id": "f13",
-      "claim": "Umpherston Sinkhole is free; sources give dawn-to-dusk or always open",
+      "claim": "Umpherston Sinkhole visitor hub open 10:00-15:00 daily, closed Christmas Day",
+      "status": "verified",
+      "source": "https://visitmountgambier.com.au/visitor-centre-hub/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f13b",
+      "claim": "Umpherston Sinkhole is free to enter",
       "status": "verified",
       "source": "https://playandgo.com.au/umpherston-sinkhole-mount-gambier/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f14",
+      "claim": "Fresh fruit, tomatoes, capsicum, chilli and eggplant may not be carried from Victoria into South Australia",
+      "status": "verified",
+      "source": "https://fruitfly.sa.gov.au/travelling-restrictions/travelling-to-south-australia",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f15",
+      "claim": "Cobden-Port Campbell Road (Plan B): landslip works with one lane and delays of up to 5 minutes, due to finish in late 2026",
+      "status": "verified",
+      "source": "https://transport.vic.gov.au/news-and-resources/projects-hub/barwon-south-west/cobden-port-campbell-road-landslip-works",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f16",
+      "claim": "Ampol Foodary Apollo Bay, 177 Great Ocean Road, open 06:00-21:00 daily",
+      "status": "verified",
+      "source": "https://locations.ampol.com.au/en/ampol-foodary-apollo-bay",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f16b",
+      "claim": "IGA Apollo Bay, 103-109 Great Ocean Road, open on the afternoon of 24 Dec (listed until 19:30, nothing said about Christmas Eve)",
+      "status": "unverified",
+      "source": "https://www.iga.com.au/stores/iga-apollo-bay-plus-liquor/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f17",
+      "claim": "Shell OTR Mount Gambier East open 24 hours",
+      "status": "verified",
+      "source": "https://find.shell.com/au/fuel/10129126-shell-otr-mount-gambier-east",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f18",
+      "claim": "Ampol Kingston, 3 Adelaide Road, open 05:30-21:00 daily",
+      "status": "verified",
+      "source": "https://locations.ampol.com.au/en/ampol-kingston",
       "checked": "2026-11-09"
     }
   ],
@@ -483,9 +633,11 @@
           "leg": {
             "km": 78.3,
             "drive_min": 67,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "mel",
+            "to": "gee"
           },
-          "short": "Hotel. Afternoon on the waterfront and Eastern Beach. Easy first day."
+          "short": "Drop bags at the hotel desk: rooms from 15:00. Afternoon on the waterfront and Eastern Beach."
         }
       ],
       "stay": {
@@ -493,9 +645,8 @@
         "place": "gee",
         "brand": "IHG",
         "status": "unbooked",
-        "source": "ihg.com",
-        "check_in_until": "23:00",
-        "cancel": "free cancellation, ≤A$350, 2 queens/family room",
+        "source": "https://www.ihg.com/holidayinn/hotels/us/en/geelong/gexgl/hoteldetail",
+        "check_in_until": "always",
         "book_by": "2026-11-16"
       },
       "title": "Land, pick up car, Geelong"
@@ -517,7 +668,9 @@
           "leg": {
             "km": 30.8,
             "drive_min": 36,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "gee",
+            "to": "bel"
           },
           "short": "Surf lookout. Skip if running late."
         },
@@ -530,7 +683,9 @@
           "leg": {
             "km": 19.8,
             "drive_min": 23,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "bel",
+            "to": "spl"
           },
           "short": "Lighthouse from outside."
         },
@@ -543,7 +698,9 @@
           "leg": {
             "km": 7.1,
             "drive_min": 12,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "spl",
+            "to": "arch"
           },
           "short": "Photo stop."
         },
@@ -556,7 +713,9 @@
           "leg": {
             "km": 13.9,
             "drive_min": 20,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "arch",
+            "to": "lor"
           },
           "short": "Lunch and the beach."
         },
@@ -569,23 +728,29 @@
           "leg": {
             "km": 22.3,
             "drive_min": 24,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "lor",
+            "to": "ken"
           },
-          "short": "Wild koalas. Park on the main road and WALK up Grey River Rd (gravel: don't drive it)."
+          "short": "Wild koalas. Park at the Kafe Koala store and WALK up Grey River Rd (dirt road: don't drive it)."
         },
         {
           "place": "apb",
-          "kind": "visit",
+          "kind": "fuel",
           "dwell_min": 30,
-          "hours": "always",
-          "booking": "none",
+          "hours": [
+            "06:00",
+            "21:00"
+          ],
           "refuel": true,
           "leg": {
             "km": 22.8,
             "drive_min": 23,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "ken",
+            "to": "apb"
           },
-          "short": "Fuel, and food for Christmas Day: most shops shut 25 Dec."
+          "short": "Ampol, 177 Great Ocean Rd. Then food for Christmas Day at the IGA: most shops shut 25 Dec."
         },
         {
           "place": "mai",
@@ -596,7 +761,9 @@
           "leg": {
             "km": 16.9,
             "drive_min": 17,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "apb",
+            "to": "mai"
           },
           "short": "800 m rainforest boardwalk, ~30 min."
         },
@@ -606,20 +773,23 @@
           "leg": {
             "km": 79.8,
             "drive_min": 73,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "mai",
+            "to": "pca"
           },
           "short": "Overnight."
         }
       ],
       "stay": {
-        "name": "Port Campbell Motor Inn (family room, 1 queen + 3 singles)",
+        "name": "Port Campbell Motor Inn",
         "place": "pca",
         "brand": null,
         "status": "unbooked",
         "source": "https://au.hotels.com/ho403643/port-campbell-motor-inn-port-campbell-australia",
-        "brand_note": "IHG has no hotel on the coast between Geelong and Adelaide (former Crowne Plaza Torquay is now Wyndham); choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
+        "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
-        "cancel": "free cancellation, ≤A$350, 2 queens/family room"
+        "room": "Family room: 1 queen + 3 singles",
+        "check_in_until": "18:30"
       },
       "title": "Great Ocean Road: Torquay to Port Campbell"
     },
@@ -640,7 +810,9 @@
           "leg": {
             "km": 12.4,
             "drive_min": 11,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "pca",
+            "to": "gib"
           },
           "short": "Steps to the beach under the cliffs."
         },
@@ -656,10 +828,14 @@
           "leg": {
             "km": 0.7,
             "drive_min": 1,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "gib",
+            "to": "twa"
           },
-          "short": "Booked free 09:00 or 09:30 slot (it also holds your parking).",
-          "be_by": "09:30"
+          "short": "Book the free 09:00 slot (it also holds your parking).",
+          "be_by": "10:00",
+          "hours_for": "2026-12-25",
+          "last_entry": "19:00"
         },
         {
           "place": "lag",
@@ -670,7 +846,9 @@
           "leg": {
             "km": 4.3,
             "drive_min": 4,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "twa",
+            "to": "lag"
           },
           "short": "Gorge and beach. No booking."
         },
@@ -683,7 +861,9 @@
           "leg": {
             "km": 15.0,
             "drive_min": 14,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "lag",
+            "to": "lob"
           },
           "short": "Arch lookout."
         },
@@ -696,7 +876,9 @@
           "leg": {
             "km": 27.5,
             "drive_min": 28,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "lob",
+            "to": "boi"
           },
           "short": "Lookout."
         },
@@ -709,9 +891,11 @@
           "leg": {
             "km": 50.5,
             "drive_min": 54,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "boi",
+            "to": "thl"
           },
-          "short": "Emus, koalas, kangaroos in a crater. Centre shut today, reserve open. BBQ picnic lunch."
+          "short": "Emus, koalas, kangaroos in a crater. Visitor centre closed. BBQ picnic lunch: bring water."
         },
         {
           "place": "pfy",
@@ -722,31 +906,35 @@
           "leg": {
             "km": 17.4,
             "drive_min": 22,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "thl",
+            "to": "pfy"
           },
           "short": "Stroll by the harbour."
         },
         {
           "place": "por",
           "kind": "overnight",
-          "refuel": true,
           "leg": {
             "km": 71.8,
             "drive_min": 59,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "pfy",
+            "to": "por"
           },
           "short": "Overnight. Self-cater Christmas dinner, or book a restaurant now."
         }
       ],
       "stay": {
-        "name": "Victoria Lodge Motor Inn & Apartments, Portland (2-bedroom apartment with kitchen)",
+        "name": "Victoria Lodge Motor Inn & Apartments, Portland",
         "place": "por",
         "brand": null,
         "status": "unbooked",
-        "source": "https://www.booking.com/hotel/au/victoria-lodge-motor-inn.html",
-        "brand_note": "IHG has no hotel on the coast between Geelong and Adelaide (former Crowne Plaza Torquay is now Wyndham); choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
+        "source": "https://victorialodge.com.au/web/room.php?room_id=9224",
+        "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
-        "cancel": "free cancellation, ≤A$350, 2 queens/family room"
+        "room": "2-bedroom apartment with kitchen: 1 queen + 2 singles",
+        "check_in_until": "21:00"
       },
       "title": "Christmas Day: Twelve Apostles and Tower Hill"
     },
@@ -756,7 +944,8 @@
       "stops": [
         {
           "place": "por",
-          "kind": "start"
+          "kind": "start",
+          "short": "Eat or bin fresh fruit, tomatoes and capsicum first: SA bans them at the border."
         },
         {
           "place": "blu",
@@ -767,23 +956,51 @@
           "leg": {
             "km": 105.4,
             "drive_min": 82,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "por",
+            "to": "blu"
           },
-          "short": "Bright blue crater lake. SA clocks are 30 min behind."
+          "short": "Bright blue crater lake."
         },
         {
           "place": "ump",
           "kind": "visit",
           "dwell_min": 40,
-          "hours": "always",
+          "hours": [
+            "10:00",
+            "15:00"
+          ],
           "booking": "none",
-          "refuel": true,
           "leg": {
             "km": 5.6,
             "drive_min": 9,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "blu",
+            "to": "ump"
           },
-          "short": "Sinkhole garden, free. Fuel here."
+          "short": "Sinkhole garden, free.",
+          "hours_for": "2026-12-26",
+          "closed_on": [
+            "2026-12-25"
+          ]
+        },
+        {
+          "place": "otr",
+          "kind": "fuel",
+          "dwell_min": 10,
+          "hours": [
+            "00:00",
+            "24:00"
+          ],
+          "refuel": true,
+          "short": "Open 24 hours.",
+          "leg": {
+            "km": 1.0,
+            "drive_min": 2,
+            "from": "ump",
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "to": "otr"
+          }
         },
         {
           "place": "rob",
@@ -791,12 +1008,14 @@
           "dwell_min": 75,
           "hours": "always",
           "booking": "none",
+          "short": "Lunch and the beach.",
           "leg": {
-            "km": 135.6,
-            "drive_min": 100,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
-          },
-          "short": "Lunch and the beach."
+            "km": 135.2,
+            "drive_min": 99,
+            "from": "otr",
+            "source": "OSRM demo server (OSM data), 2026-12-29",
+            "to": "rob"
+          }
         },
         {
           "place": "kin",
@@ -805,9 +1024,15 @@
           "leg": {
             "km": 43.7,
             "drive_min": 35,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "rob",
+            "to": "kin"
           },
-          "short": "Overnight. See the Big Lobster."
+          "short": "Overnight. See the Big Lobster. Ampol is at 3 Adelaide Rd.",
+          "hours": [
+            "05:30",
+            "21:00"
+          ]
         }
       ],
       "stay": {
@@ -816,10 +1041,10 @@
         "brand": null,
         "status": "unbooked",
         "source": "https://www.expedia.com.au/Kingston-SE-Hotels-Kingston-Ocean-View-Motel.h127193868.Hotel-Information",
-        "brand_note": "IHG has no hotel on the coast between Geelong and Adelaide (former Crowne Plaza Torquay is now Wyndham); choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
+        "brand_note": "No IHG hotel found between Geelong and Adelaide; choose_nights.py found 2 IHG nights is the most that fits 350 km / 4 h a day",
         "book_by": "2026-11-16",
-        "cancel": "free cancellation, ≤A$350, 2 queens/family room",
-        "check_in_until": "18:00"
+        "check_in_until": "18:00",
+        "room": "Family room: 1 queen + 2 singles"
       },
       "title": "Boxing Day: into South Australia"
     },
@@ -837,22 +1062,25 @@
           "dwell_min": 45,
           "hours": "always",
           "booking": "none",
-          "refuel": true,
           "leg": {
             "km": 146.1,
             "drive_min": 109,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "kin",
+            "to": "men"
           },
-          "short": "Break by Lake Albert, fuel. Coorong lagoons beside the road."
+          "short": "Break by Lake Albert. Coorong lagoons beside the road."
         },
         {
           "place": "adl",
           "kind": "overnight",
-          "short": "Hotel. Free afternoon.",
+          "short": "Drop bags at the hotel desk: rooms from 15:00. Free afternoon.",
           "leg": {
             "km": 149.2,
             "drive_min": 112,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "men",
+            "to": "adl"
           }
         }
       ],
@@ -861,9 +1089,9 @@
         "place": "adl",
         "brand": "IHG",
         "status": "unbooked",
-        "source": "ihg.com",
+        "source": "https://www.ihg.com/crowneplaza/hotels/us/en/adelaide/adlad/hoteldetail",
         "book_by": "2026-11-16",
-        "cancel": "free cancellation, ≤A$350, 2 queens/family room"
+        "check_in_until": "always"
       },
       "title": "Coorong to Adelaide"
     },
@@ -885,25 +1113,38 @@
             "17:00"
           ],
           "booking": "recommended",
-          "short": "Koalas, kangaroos and other native animals. Opens 09:30.",
+          "short": "Kangaroos and koalas. Queue early for the Koala Close-up, 11:00–12:00.",
           "leg": {
             "km": 18.0,
             "drive_min": 25,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
-          }
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "adl",
+            "to": "cle"
+          },
+          "hours_for": "2026-12-28",
+          "closed_on": [
+            "2026-12-25"
+          ],
+          "last_entry": "16:30"
         },
         {
           "place": "gle",
           "kind": "visit",
-          "dwell_min": 140,
-          "hours": "always",
+          "dwell_min": 135,
+          "hours": [
+            "00:00",
+            "15:00"
+          ],
           "booking": "none",
           "short": "Beach, playground, lunch. Leave by 15:00.",
           "leg": {
             "km": 27.3,
             "drive_min": 36,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
-          }
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "cle",
+            "to": "gle"
+          },
+          "hours_for": "2026-12-28"
         },
         {
           "place": "adla",
@@ -913,15 +1154,26 @@
           "leg": {
             "km": 5.6,
             "drive_min": 9,
-            "source": "OSRM demo server (OSM data), 2026-11-09"
+            "source": "OSRM demo server (OSM data), 2026-11-09",
+            "from": "gle",
+            "to": "adla"
           },
-          "short": "Refuel, return car by 16:00. Flight 18:00."
+          "short": "Return the car. Flight 18:00."
         }
       ],
       "title": "Cleland koalas, Glenelg, fly home"
     }
   ],
   "overnight_candidates": [
+    {
+      "place": "gee",
+      "after": "mel",
+      "name": "Crowne Plaza Geelong (IHG)",
+      "brand": "IHG",
+      "source": "https://www.ihg.com/crowneplaza/hotels/us/en/geelong/gexcr/hoteldetail",
+      "check_in_until": "always",
+      "refuel": true
+    },
     {
       "place": "tor",
       "after": "gee",
@@ -975,6 +1227,14 @@
       "after": "men",
       "name": "Tailem Bend",
       "refuel": true
+    },
+    {
+      "place": "maw",
+      "after": "men",
+      "name": "Crowne Plaza Adelaide Mawson Lakes (IHG)",
+      "brand": "IHG",
+      "source": "https://www.ihg.com/crowneplaza/hotels/us/en/adelaide/adlml/hoteldetail",
+      "refuel": true
     }
   ],
   "bookings": [
@@ -984,8 +1244,7 @@
       "date": "2026-12-23",
       "status": "unbooked",
       "book_by": "2026-11-16",
-      "source": "rental company site",
-      "cancel": "check one-way fee"
+      "source": "rental company site"
     },
     {
       "id": "k_12a",
@@ -994,17 +1253,18 @@
       "place": "twa",
       "status": "unbooked",
       "book_by": "2026-11-30",
-      "source": "twelveapostles.org.au",
-      "cancel": "no walk-ups"
+      "source": "https://www.twelveapostles.org.au/",
+      "cancel": "arrive within 1 hour of the slot; without a booking you get in only if the car park has room"
     },
     {
       "id": "k_cle",
-      "what": "Cleland entry (koala hold extra, pre-book)",
+      "what": "Cleland entry",
       "date": "2026-12-28",
       "place": "cle",
       "status": "unbooked",
       "book_by": "2026-12-14",
-      "source": "clelandwildlifepark.sa.gov.au"
+      "source": "https://www.clelandwildlifepark.sa.gov.au/plan-your-visit/fees",
+      "cancel": "no Koala Close-up if 32 °C or more is forecast"
     }
   ],
   "contingencies": [
@@ -1012,22 +1272,23 @@
       "risk": "Great Ocean Road closed or delayed (landslip, works, fire) on 24 Dec",
       "trigger": "VicTraffic and VicEmergency on the evening of 23 Dec",
       "decide_by": "2026-12-23",
-      "plan": "Plan B: Geelong → Colac → Cobden → Port Campbell inland, 166 km, about 2 h 25 (checked); you miss Lorne to Apollo Bay",
-      "source": "https://traffic.vicroads.vic.gov.au/"
+      "plan": "Plan B: Geelong → Colac → Cobden → Port Campbell inland, 166 km, about 2 h 25 (distance and time measured; roadworks south of Cobden can add 5 min). You miss Lorne to Apollo Bay, so buy fuel and Christmas food in Colac",
+      "source": "https://traffic.transport.vic.gov.au/ · https://transport.vic.gov.au/news-and-resources/projects-hub/barwon-south-west/cobden-port-campbell-road-landslip-works"
     },
     {
-      "risk": "Catastrophic fire danger day: parks and Cleland close",
-      "trigger": "Fire danger rating the evening before (CFA in Victoria, CFS in SA)",
+      "risk": "Fire danger closes the parks or Cleland",
+      "trigger": "Fire danger rating after 16:00 the day before (CFA in Victoria, CFS in SA): parks close at Catastrophic, Cleland also at Extreme with an index of 75+ or in other extreme weather",
       "decide_by": "the evening before each day",
       "plan": "Stay on highways and in towns; if Cleland is shut on 28 Dec, spend the morning at Glenelg",
-      "source": "https://clelandwildlifepark.sa.gov.au/plan-your-visit/opening-hours"
+      "source": "https://www.clelandwildlifepark.sa.gov.au/plan-your-visit/opening-hours · https://www.clelandwildlifepark.sa.gov.au/cleland-experiences/koala-experiences/hold-a-koala"
     }
   ],
   "prep": {
     "checklist": [
       "Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; unsealed roads are excluded.",
-      "Book the free Twelve Apostles slot (no walk-ups).",
+      "Book the free Twelve Apostles slot and arrive within 1 hour of it.",
       "Buy Christmas food on 24 Dec in Lorne or Apollo Bay; fill the tank on 24 Dec too.",
+      "Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.",
       "Check VicTraffic and the fire danger rating each evening.",
       "SA clocks are 30 min behind Victoria from 26 Dec.",
       "Download offline maps in case phone signal drops on the coast."
@@ -1055,11 +1316,10 @@
       "prep"
     ],
     "open_items": [
-      "IHG: only Geelong and Adelaide have IHG hotels near the route, so 3 nights are non-brand.",
+      "IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has the Crowne Plaza, on the waterfront.",
       "Hotel prices not checked yet: filter ≤A$350, 1 room for 3, free cancellation.",
-      "Twelve Apostles on 25 Dec: site says open daily; confirm when booking.",
-      "Great Ocean Road works and landslips: check VicTraffic on 23 Dec.",
-      "Hotel desk hours: all arrivals are by 17:15; check anyway.",
+      "Apollo Bay: ask the IGA about its hours on 24 Dec, or buy the food in Lorne.",
+      "Victoria Lodge: ask who is at the desk on Christmas Day.",
       "Christmas dinner: few places open; self-cater or book in Portland now."
     ]
   }
