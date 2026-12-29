@@ -102,7 +102,7 @@ class Report(unittest.TestCase):
         bl = blocks(plan, sections=["bookings", "hotels"])
         tables = [b for b in bl if b[0] == "table"]
         self.assertEqual(len(tables), 1)
-        self.assertEqual([b[0] for b in bl][-5:], ["break", "h2", "p", "h2", "table"])
+        self.assertEqual([b[0] for b in bl][-4:], ["h2", "p", "h2", "table"])
         bl = blocks(plan, sections=["bookings"])
         self.assertIn("Motel", rr.to_markdown(bl))
 
@@ -327,6 +327,13 @@ def calm_plan():
     plan = clean_plan()
     plan["days"][1]["stops"][1]["leg"].update(km=60, drive_min=60)
     plan["places"]["c"]["lon"] = 137.6
+    return plan
+
+
+def routed(**changes):
+    """The clean plan with its first drive measured by route_legs.py."""
+    plan = tour(**changes)
+    plan["days"][0]["stops"][1]["leg"]["source"] = f"{vt.ROUTED} (OSM data), 2026-11-01"
     return plan
 
 
@@ -613,8 +620,139 @@ class Honest(unittest.TestCase):
         self.assertIn(b"Checked 2026-11-04", text)
 
 
+    def test_long_days_and_missing_lunch_always_name_the_days(self):
+        plan = calm_plan()
+        plan["preferences"] = {"drivers": 1}
+        plan["days"][0]["depart"] = "06:30"
+        plan["days"][0]["stops"][1]["leg"].update(km=600, drive_min=430)
+        for options in ({}, {"detail": "brief"}, {"sections": ["days"]}):
+            self.assertIn("\n- Long day of driving: Day 1 · Tue 10 Nov 7 h 10 of driving, more "
+                          "than 7 h 00; one person drives it all\n",
+                          rr.to_markdown(blocks(plan, **options)))
+        self.assertIn("\n- Lunch stop missing: 5 h or more of driving and no lunch stop on "
+                      "Day 1 · Tue 10 Nov\n", rr.to_markdown(blocks(plan)))
+
+    def test_credit_is_the_last_line_of_every_report_with_a_routed_drive(self):
+        line = "\n\nDistances and drive times: © OpenStreetMap contributors, routed with OSRM.\n"
+        for sections in (rr.SECTIONS, ["days"], ["bookings"]):
+            self.assertTrue(rr.to_markdown(blocks(routed(), sections=sections)).endswith(line))
+            self.assertNotIn("OpenStreetMap", rr.to_markdown(blocks(clean_plan(),
+                                                                    sections=sections)))
+        text = rr.to_html(blocks(routed()), "t")
+        self.assertTrue(text.endswith(f"<small>{line.strip()}</small>"))
+        days = [rr.day_lengths(blocks(plan, sections=["days"]))
+                for plan in (clean_plan(), routed())]
+        self.assertEqual(*days)  # nobody has to shorten a report for this line
+        plan, words = routed(), rr.word_count(rr.to_markdown(blocks(clean_plan()), "phone"))
+        plan["report"] = {"max_words_total": words}
+        self.assertEqual(run_cli(plan)[0].stderr, "")
+
+
+class Units(unittest.TestCase):
+    """The plan and the checker are in km. report.units "mi" changes numbers and words together."""
+
+    def miles(self, plan, **options):
+        plan["report"] = {"units": "mi", **(plan.get("report") or {})}
+        return rr.to_markdown(blocks(plan, **options), "phone")
+
+    def test_every_distance_of_the_report(self):
+        plan = tour(leg={"km": 150, "drive_min": 110, "source": "x", "via": ["A1 (100 km)"]})
+        plan["days"][0]["claimed_km"] = 200
+        plan["days"][1]["stops"].insert(1, {"place": "b", "kind": "visit", "dwell_min": 9, "leg": {
+            "km": 1.44, "drive_min": 20, "mode": "walk", "source": "x"}})
+        md = self.miles(plan)
+        for text in ("· Total 193 mi ·", "A → B · 93 mi · Driving", "depart 08:00 · 93 mi · ",
+                     "Drive here 93 mi 1 h 50", "via A1 (62 mi)", "Walk 0.9 mi 20 min",
+                     "(124 → 93 mi, maybe by another road: A1)", "[met] max 200 km"):
+            self.assertIn(text, md)
+        self.assertEqual(md.count(" km"), 1)  # the requirement, in the traveller's own words
+        table = rr.to_markdown(blocks(plan))
+        self.assertIn("| Date | Route | mi | Driving |", table)
+        self.assertNotIn("mi", rr.to_markdown(blocks({**plan, "report": {"units": "km"}},
+                                                     sections=["days"])).split())
+
+    def test_every_distance_of_the_checker(self):
+        plan = tour(refuel=False, leg={"km": 150, "drive_min": 220, "source": "x",
+                                       "off_road_km": 8.04})
+        plan["hard_constraints"][0]["params"]["km"] = 144.8
+        backup = clean_plan()
+        backup["hard_constraints"] = plan["hard_constraints"]
+        plan["contingencies"] = [{"risk": "Snow", "plan_file": "b.json"}]
+        plan["report"] = {"units": "mi"}
+        _, md = run_cli(plan, beside=(("b.json", backup),))
+        for text in ("): 193 mi without refuelling after the start (a full tank is assumed), "
+                     "usable range is 174 mi: refuel before here\n",
+                     "- max 200 km (limit 90 mi: Day 1 · Tue 10 Nov: 93 mi, Day 2 · Wed 11 Nov: "
+                     "99 mi)\n",
+                     ": 93 mi in 3 h 40 is 25 mph: a slow road",
+                     ": limit 90 mi: D1: 93 mi, D2: 99 mi\n"):  # the backup plan
+            self.assertIn(text, md)
+        report = rr.Report(plan, vt.Checker(plan, TODAY).run(), {
+            "lang": "en", "detail": "full", "sections": [], "today": TODAY})
+        self.assertEqual(report.say("the map point is 2.4 km from the road"),
+                         "the map point is 1.5 mi from the road")
+        for text in ("a detour of 1,100 km", "20–30 km of gravel"):  # half a number is no number
+            self.assertEqual(report.say(text), text)
+
+    def test_chinese_around_a_number(self):
+        plan = clean_plan()
+        sentence = "D2 400, limit 320 km: 966 km at 64 km/h, 4h16 without a 15 min break"
+        plan["report"] = {"labels": {"messages": {
+            sentence: "超过D2 400,行驶966 km没有加油,限速64 km/h的路,连续4h16没有15 min的休息"}}}
+        for units, distances in (("km", ("400 km", "966 km", "64 km/h")),
+                                 ("mi", ("249 mi", "600 mi", "40 mph"))):
+            plan["report"]["units"] = units
+            report = rr.Report(plan, vt.Checker(plan, TODAY).run(), {
+                "lang": "zh", "detail": "full", "sections": [], "today": TODAY})
+            self.assertEqual(report.say(sentence), (
+                "超过Day 2 · Wed 11 Nov: {},行驶{}没有加油,限速{}的路,"
+                "连续4 h 16没有15 min的休息").format(*distances))
+
+    def test_other_units_are_refused(self):
+        for units in ("miles", "", 1):
+            done, text = run_cli({**clean_plan(), "report": {"units": units}})
+            self.assertEqual((done.returncode, text), (3, ""))
+            self.assertIn(f"INVALID PLAN: report.units: expected km or mi, got {units!r}",
+                          done.stderr)
+
+    def test_relabelling_km_as_miles_warns(self):
+        for report, warns in (({"labels": {"km": "Miles"}}, True),
+                              ({"labels": {"km": "км"}}, False), ({"units": "mi"}, False),
+                              ({"units": "mi", "labels": {"km": "mi"}}, False)):
+            done, _ = run_cli({**clean_plan(), "report": report})
+            self.assertEqual(done.returncode, 0)
+            self.assertEqual('Set report.units to "mi"' in done.stderr, warns, report)
+
+    def test_translated_unit_everywhere(self):
+        plan = clean_plan()
+        plan["days"][0]["claimed_km"] = 100
+        plan["report"] = {"labels": {"km": "км", "mi": "миль"}}
+        self.assertIn("(100 → 150 км)", rr.to_markdown(blocks(plan)))
+        md = self.miles(plan)
+        self.assertIn("(62 → 93 миль)", md)
+        self.assertIn("A → B · 93 миль · ", md)
+
+    def test_roads_in_miles_are_not_counted(self):
+        self.assertEqual(rr.word_count("via A82 (73 mi), Tioga Road (4 mi) · Walk (20 min)"), 3)
+        plan = tour()
+        plan["report"] = {"units": "mi", "labels": {"mi": "Meilen"}}
+        words = rr.day_lengths(blocks(plan))
+        plan["days"][0]["stops"][1]["leg"]["via"] = ["A82 (117 km)", "Tioga Road (6 km)"]
+        self.assertIn(" · via A82 (73 mi), Tioga Road (4 mi)\n", self.miles(plan))
+        self.assertEqual(rr.day_lengths(blocks(plan)), words)
+
+
 class Driver(unittest.TestCase):
     """What the plan holds and a driver needs is printed."""
+
+    def test_electric_car_charges(self):
+        plan = tour(dwell_min=30)
+        for vehicle, text in (({"range_km": 350}, "refuel here"),
+                              ({"range_km": 350, "charge_to_pct": 80}, "charge here")):
+            plan["vehicle"] = vehicle
+            md = rr.to_markdown(blocks(plan))
+            self.assertEqual([word in md for word in ("refuel here", "charge here")],
+                             [word == text for word in ("refuel here", "charge here")])
 
     def test_stop_facts(self):
         plan = tour(kind="visit", booking="none", dwell_min=45, hours=["10:15", "11:00"],
@@ -861,8 +999,8 @@ class Formats(unittest.TestCase):
         plan = tour(note='See (https://example.org/a?b=1&c="2) or javascript:alert(1).')
         done, text = run_cli(plan, out="r.html")
         self.assertIn('<meta name=viewport content="width=device-width,initial-scale=1">', text)
-        self.assertIn('(<a href="https://example.org/a?b=1&amp;c=">https://example.org/a?b=1&amp;c='
-                      "</a>&quot;2) or javascript:alert(1).", text)
+        self.assertIn('(<a href="https://example.org/a?b=1&amp;c=">example.org</a>&quot;2) or '
+                      "javascript:alert(1).", text)
         self.assertEqual(text.count("<a "), 1)
         self.assertIn('<html lang="en">', text)
 
@@ -877,6 +1015,18 @@ class Formats(unittest.TestCase):
         for part in ("<h2>Open items</h2>", "1 item(s) must be fixed", "<h4>Must fix</h4>",
                      "<li>Fuel range (Day 2 · Wed 11 Nov C): 310 km without refuelling"):
             self.assertIn(part, text)
+
+    def test_links_in_tables_show_the_name_of_the_site(self):
+        link = "https://www.parks.example/walks/a?b=1"
+        plan = tour(note=f"See {link}, http://b.example?x or https://[half/x and https:///y")
+        plan["days"][0]["tips"] = [link]
+        text = rr.to_html(blocks(plan, sections=["days"]), "t")
+        for shown in (f'See <a href="{link}">parks.example</a>, <a href="http://b.example?x">'
+                      'b.example</a> or <a href="https://[half/x">[half</a> and '
+                      '<a href="https:///y">https:///y</a></td>',
+                      f'<li><a href="{link}">{link}</a></li>'):
+            self.assertIn(shown, text)
+        self.assertEqual(rr.to_markdown(blocks(plan, sections=["days"])).count(link), 2)
 
     def test_right_to_left_html(self):
         _, text = run_cli(clean_plan(), "--lang", "ar", out="r.html")
@@ -936,6 +1086,65 @@ class Privacy(unittest.TestCase):
             self.assertEqual(done.returncode, 0, text)
             self.assertIn(f"seems to contain a {kind}, from days[0].stops[1].note", done.stderr)
             self.assertNotIn(text, done.stderr)
+
+    def test_references_can_be_left_out(self):
+        plan = clean_plan()
+        plan["days"][0]["stay"].update(ref="ROOM77", paid=True)
+        plan["bookings"] = [{"what": "Room 5", "place": "b", "date": "2026-11-10",
+                             "status": "booked", "ref": "ROOM77"},
+                            {"what": "Boat", "date": "2026-11-10", "status": "booked", "ref": 4455}]
+        for args in ((), ("--sections", "bookings"), ("--sections", "hotels")):
+            done, text = run_cli(plan, *args)
+            self.assertIn("ROOM77", text)
+            self.assertEqual(done.stderr, "")
+            done, text = run_cli(plan, "--hide-refs", *args)
+            self.assertRegex(text, "Room 5|Seaview Motel")
+            self.assertNotRegex(text, "ROOM77|4455")
+            self.assertEqual(done.stderr, "")
+        _, text = run_cli(plan, "--hide-refs", "--sections", "bookings")
+        self.assertNotIn("Seaview", text)  # the reference still shows that Room 5 is that room
+
+    def test_hidden_reference_in_another_field_is_named(self):
+        plan = tour(note="Show ROOM77 at the desk")
+        plan["days"][0]["stay"]["ref"] = "ROOM77"
+        plan["bookings"] = [{"what": "Boat at 5", "date": "2026-11-10", "status": "booked",
+                             "ref": "5"}]
+        self.assertEqual(run_cli(plan)[0].stderr, "")
+        done, text = run_cli(plan, "--hide-refs")
+        self.assertIn("Show ROOM77", text)
+        self.assertIn("WARN: the report seems to contain a booking reference, from "
+                      "days[0].stops[1].note. ", done.stderr)
+        self.assertNotIn("ROOM77", done.stderr)
+        del plan["days"][0]["stops"][1]["note"]
+        self.assertEqual(run_cli(plan, "--hide-refs")[0].stderr, "")
+        self.assertIn("booking reference, from the title",
+                      run_cli(plan, "--hide-refs", "--title", "Trip ROOM77")[0].stderr)
+
+    def test_hidden_reference_in_another_spelling(self):
+        for ref, note, warns in (
+                ("#ROOM77", "Show ROOM77 at the desk", True), ("HX4321", "Show hx4321", True),
+                ("HX 43 21", "See https://hotel.example/manage?res=HX4321", True),
+                ("AB/1234", "See https://hotel.example/manage?res=AB%2F1234", True),
+                ("4211.883", "Ask for 4211883", True), ("#AB12", "Show AB12", True),
+                ("#AB1", "Show AB1", False), ("ROOM77", "Room 7 is on the ground floor", False),
+                ("4211.883.201, PIN 4455", "Ask for 4211883201", True),
+                ("Code:HX4321 (Ms Smith)", "Show HX4321", True),
+                ("K-10293,K-10294", "Show K-10294", True),
+                ("HX4321 (Ms Smith)", "Ms Smith's room", False), (None, "None are open", False)):
+            plan = tour(note=note)
+            plan["days"][0]["stay"]["ref"] = ref
+            done, text = run_cli(plan, "--hide-refs")
+            self.assertIn(note, text)
+            self.assertEqual("booking reference, from days[0].stops[1].note. " in done.stderr,
+                             warns, (ref, note))
+
+    def test_a_time_is_no_hidden_reference(self):
+        plan = tour()
+        for ref in ("0800", "1000"):  # when the plan leaves, and when the checker says it arrives
+            plan["days"][0]["stay"]["ref"] = ref
+            done, text = run_cli(plan, "--hide-refs")
+            self.assertIn(f"{ref[:2]}:{ref[2:]}", text)
+            self.assertEqual(done.stderr, "")
 
     def test_harmless_text_accepted(self):
         note = ("Tour check-in@9.30am, ref 4111111111111112, passport valid for 6 months, "
@@ -1012,6 +1221,15 @@ class Pdf(unittest.TestCase):
         """No font files, as on a computer the renderer doesn't know."""
         return mock.patch.object(rr.os.path, "exists", lambda path: False)
 
+    def pages(self, content):
+        """The text of each page, in fonts that keep it readable in the file."""
+        with self.bare_computer(), mock.patch("reportlab.rl_config.pageCompression", 0), \
+                tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.pdf")
+            rr.to_pdf(content, path, "t")
+            with open(path, "rb") as handle:
+                return [page for page in handle.read().split(b"endstream") if b"Tj" in page]
+
     def test_characters_the_font_lacks_are_named(self):
         with self.bare_computer():
             code, err, _ = run_main(tour(note="Taupō → Ōrākei"), out="r.pdf")
@@ -1044,15 +1262,51 @@ class Pdf(unittest.TestCase):
             self.assertNotEqual(regular, bold)
 
     def test_heading_stays_with_its_list(self):
-        with self.bare_computer(), mock.patch("reportlab.rl_config.pageCompression", 0), \
-                tempfile.TemporaryDirectory() as tmp:
-            for lines in range(44, 50):  # a page holds about 48
-                path = os.path.join(tmp, "r.pdf")
-                rr.to_pdf([("bullets", ["x"] * lines), ("h4", "Packing"), ("bullets", ["Tent"])],
-                          path, "t")
-                with open(path, "rb") as handle:
-                    page, = (p for p in handle.read().split(b"endstream") if b"Packing" in p)
-                self.assertIn(b"Tent", page, lines)
+        for lines in range(44, 50):  # a page holds about 48
+            page, = (p for p in self.pages([("bullets", ["x"] * lines), ("h4", "Packing"),
+                                            ("bullets", ["Tent"])]) if b"Packing" in p)
+            self.assertIn(b"Tent", page, lines)
+
+    def table(self, rows):
+        cells = [[f"row {n}", "x"] for n in range(rows)]
+        return "table", ["A", "B"], cells, [1, 1], ["item", "ref"]
+
+    def test_sections_share_a_page(self):
+        self.assertEqual(len(self.pages(blocks(clean_plan()))), 1)
+
+    def test_heading_of_the_days_moves_with_the_first_day(self):
+        for lines in range(30, 50):
+            day = [("h3", "Day 1"), ("p", "depart"), self.table(5)]
+            pages = self.pages([("bullets", ["x"] * lines), ("h2", "Day by day"), ("p", "Local."),
+                                *day, *day])
+            page, = (p for p in pages if b"Day by day" in p)
+            for text in (b"Local.", b"Day 1", b"row 4"):
+                self.assertIn(text, page, lines)
+
+    def test_long_table_starts_below_its_heading(self):
+        for lines in range(10, 50):
+            pages = self.pages([("bullets", ["x"] * lines), ("h2", "Tickets"), self.table(60)])
+            page, = (p for p in pages if b"Tickets" in p)
+            self.assertIn(b"row 0", page, lines)
+            self.assertTrue(page is pages[0] or lines > 35, lines)
+
+    def test_last_page_is_never_the_credit_alone(self):
+        for lines in range(30, 50):
+            for extra in range(5):  # 12.5 points each, to end a page at every height
+                start = [("bullets", ["x"] * lines), ("p", "y" + "\ny" * extra)]
+                for end in ([self.table(3)], [("bullets", ["row 2"])],
+                            [("h3", "Day 1"), self.table(3)]):
+                    pages = self.pages([*start, *end, ("small", "OSRM")])
+                    self.assertEqual([b"OSRM" in page for page in pages],
+                                     [page is pages[-1] for page in pages])
+                    self.assertIn(b"row 2", pages[-1], (lines, extra))
+
+    def test_credit_prints_in_a_font_without_its_sign(self):
+        with self.bare_computer(), mock.patch.object(rr, "linked", wraps=rr.linked) as printed:
+            for lang in ("ja", "ko", "zh"):
+                self.assertNotIn("no shape", run_main(routed(), "--lang", lang, out="r.pdf")[1])
+        self.assertEqual(sum("(c) OpenStreetMap" in call.args[0]
+                             for call in printed.call_args_list), 3)
 
     def test_broken_custom_font_warns(self):
         plan = clean_plan()
@@ -1078,8 +1332,10 @@ class Pdf(unittest.TestCase):
                       run_main(clean_plan(), "--lang", "ar", out="r.pdf")[1])
 
     def test_links_can_be_tapped(self):
-        _, _, pdf = run_main(tour(note="https://example.org/tour"), out="r.pdf")
-        self.assertIn(b"/URI (https://example.org/tour)", pdf)
+        plan = tour(note="https://www.example.org/tour")
+        _, _, pdf = run_main(plan, out="r.pdf")
+        self.assertIn(b"/URI (https://www.example.org/tour)", pdf)
+        self.assertIn(b"(example.org) Tj", self.pages(blocks(plan, sections=["days"]))[0])
         self.assertNotIn(b"/URI", run_main(clean_plan(), out="r.pdf")[2])
 
 

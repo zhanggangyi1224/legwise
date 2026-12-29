@@ -18,7 +18,8 @@ safety warnings, drives without a distance, figures that differ from an imported
 and changed limits are always shown.
 
 `--from` is for a trip under way: it leaves out the days, nights, bookings and backup plans
-with an earlier date, and says which days are missing.
+with an earlier date, and says which days are missing. `--hide-refs` is for a copy that goes
+to someone outside the trip: it leaves out the booking references.
 
 `--lang` takes any language code. Labels are built in for English; for another
 language, put translations of the labels from `--print-labels` in the plan's
@@ -50,7 +51,7 @@ TEXT = {
         "hotels": "Hotels", "issues": "Open items", "prep": "Before you go",
         "sources": "Sources",
         "day_head": "Day {i} · {wd} {day} {mon}", "n_days": "{n} days", "n_days_1": "{n} day",
-        "date": "Date", "route": "Route", "km": "km", "drive": "Driving",
+        "date": "Date", "route": "Route", "km": "km", "mi": "mi", "drive": "Driving",
         "sunset": "Sunset", "stay": "Overnight", "time": "Time", "place": "Place",
         "leg": "Drive here", "ferry": "Ferry", "walk": "Walk", "ride": "Ride",
         "incl_ferry": "incl. ferry {time}", "via": "via {roads}",
@@ -87,13 +88,15 @@ TEXT = {
         "other_road": "maybe by another road",
         "times_note": "Times are local and include a {pct}% margin on driving.",
         "clocks_forward": "clocks go forward {time}", "clocks_back": "clocks go back {time}",
-        "refuel": "refuel here", "be_by": "be there by {time}", "starts": "starts {time}",
+        "refuel": "refuel here", "charge": "charge here",
+        "be_by": "be there by {time}", "starts": "starts {time}",
         "check_in_from": "check-in from {time}", "check_in": "check-in until {time}",
         "check_out": "check-out by {time}", "sleeps": "sleeps {n}",
         "due": "due on arrival: {amount}", "paid": "paid", "pay_later": "pay on arrival",
         "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
                    "Nov", "Dec"],
+        "credit": "Distances and drive times: © OpenStreetMap contributors, routed with OSRM.",
         "hm": "{h} h {m:02d}", "m_only": "{m} min",
         "st": {"booked": "booked", "pending": "payment pending", "unbooked": "not booked",
                "held": "held", "walk_up": "buy on site", "cancelled": "cancelled", None: "?"},
@@ -104,6 +107,7 @@ CHECKS = {
     "en": {"timing": "Departure time missing", "leg": "Drive not routed",
            "grounding": "No source yet", "daylight": "Daylight", "hours": "Opening hours",
            "be_by": "Arrive-by time", "fuel": "Fuel range", "breaks": "Long drive without a break",
+           "long_day": "Long day of driving", "meal": "Lunch stop missing",
            "booking": "Booking status", "check_in": "Hotel check-in time", "fact": "Facts to check",
            "lodging": "Lodging", "continuity": "Days don't connect", "dates": "Dates",
            "claimed_km": "Distance differs from source",
@@ -122,7 +126,7 @@ CHECKS = {
 }
 
 # Findings no option leaves out: warnings about safety, and gaps that leave a day unchecked.
-SAFETY = {"daylight", "breaks", "departure_day", "leg_speed", "rest"}
+SAFETY = {"daylight", "breaks", "long_day", "departure_day", "leg_speed", "rest"}
 UNTIMED = {"leg", "timing", "stale_leg"}
 CLAIMED = {"claimed_km", "claimed_drive_min"}
 
@@ -139,6 +143,7 @@ PLANNER_WORDS = {
     "; record them in `hours` on that stop, or on a visit or meal add a fuel stop. If you arrive "
     "after the pump closes, put `refuel` and `hours` on the next day's first stop": ""}
 
+MILES = 0.621371  # in a km
 RIGHT_TO_LEFT = {"ar", "he", "fa", "ur"}
 
 
@@ -194,7 +199,7 @@ def word_count(text):
     characters at four per word, since those scripts don't put spaces between words.
     Web addresses don't count: a traveller taps them, and the plan needs them. Nor do the
     roads of a drive, "via A82 (117 km)": the report adds those itself."""
-    text = re.sub(r"(?:\S+ ){1,2}\(\d+ km\)", " ", URL.sub(" ", text))
+    text = re.sub(r"(?:\S+ ){1,2}\(\d+ (?:km|mi)\)", " ", URL.sub(" ", text))
     spaced = re.sub(f"{CJK}|{THAI}", " ", text)
     return (len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", spaced))
             + len(re.findall(CJK, text)) // 2 + len(re.findall(THAI, text)) // 4)
@@ -207,7 +212,7 @@ def day_lengths(blocks):
         if b[0] == "h3":
             current = [b[1], 0]
             sizes.append(current)
-        elif b[0] in ("h2", "h1"):
+        elif b[0] in ("h2", "h1", "small"):
             current = None
         elif current is not None:
             current[1] += word_count(to_markdown([b], "phone"))
@@ -248,7 +253,7 @@ def strings(value, path=""):
     elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
             yield from strings(item, f"{path}[{index}]")
-    else:
+    elif value is not None:
         yield path, str(value)
 
 
@@ -282,7 +287,12 @@ class Report:
         self.sections, self.full = opts["sections"], opts["detail"] == "full"
         self.lang, self.today, self.start = opts["lang"], opts["today"], opts.get("start")
         self.title = opts.get("title") or (plan.get("trip") or {}).get("name") or "Road trip"
+        self.hide_refs = opts.get("hide_refs")
         self.t, self.names, self.missing = texts(plan, self.lang)
+        self.miles = (plan.get("report") or {}).get("units") == "mi"
+        self.per_km = MILES if self.miles else 1
+        if self.miles:
+            self.t["km"] = self.t["mi"]
         self.left_out = sum(self.is_past(day["date"]) for day in plan["days"])
         self.listed = set()  # backup plans shown with what the checker says about them
         self.english = []  # checker sentences nobody translated
@@ -291,6 +301,9 @@ class Report:
         self.write_top()
         for section in self.sections:
             getattr(self, f"write_{section}")()
+        if any(str((stop.get("leg") or {}).get("source")).startswith(vt.ROUTED)
+               for day in plan["days"] for stop in day["stops"]):
+            self.add("small", self.t["credit"])
 
     def add(self, kind, *content):
         self.blocks.append((kind, *content))
@@ -332,12 +345,20 @@ class Report:
 
     def figures(self, km, minutes, complete):
         """(km, driving time), marked when some of the drives have no distance."""
-        shown = f"{km:.0f}", fmt_drive(minutes, self.t)
+        shown = f"{km * self.per_km:.0f}", fmt_drive(minutes, self.t)
         return shown if complete else [f"≥ {x}" for x in shown] if km else ("--", "--")
+
+    def in_unit(self, text, mi):
+        """A text from the checker or the router, with "12 km" and "64 km/h" in miles if needed."""
+        def miles(m):
+            return (f"{round(float(m[1]) * MILES, 1 if '.' in m[1] else None):g} "
+                    + ("mph" if m[2] else mi))
+        return text if not self.miles else re.sub(
+            r"(?a)(?<![\d.,–-])(\d+(?:\.\d+)?) km(/h)?\b", miles, text)
 
     def say(self, sentence, check=None):
         """A checker sentence for a traveller: day numbers as dates and minutes as hours, and
-        translated if report.labels.messages has it."""
+        translated if report.labels.messages has it. (?a): Chinese may touch a number."""
         for words, instead in PLANNER_WORDS.items():
             sentence = sentence.replace(words, instead)
         text = self.t.get("messages", {}).get(sentence, sentence)
@@ -345,12 +366,13 @@ class Report:
             self.english.append(sentence)
         unit = re.search(r"\blimit \S+ (km|min): ", sentence)
         if unit:
-            text = re.sub(r"\b(D\d+) (\d+)", rf"\1: \2 {unit[1]}", text)
-        text = re.sub(r"\b(?:(\d+)h(\d\d)|(\d+) min)\b",
+            text = re.sub(r"(?a)\b(D\d+) (\d+)", rf"\1: \2 {unit[1]}", text)
+        text = self.in_unit(text, self.t["mi"])
+        text = re.sub(r"(?a)\b(?:(\d+)h(\d\d)|(\d+) min)\b",
                       lambda m: fmt_drive(int(m[1] or 0) * 60 + int(m[2] or m[3]), self.t), text)
         if check in ("roads", "closed_road", "backup"):  # there, D1 is a road or part of a name
             return text
-        return re.sub(r"\bD(\d+)\b", lambda m: self.day_head(int(m[1])) if 0 < int(m[1]) <= len(
+        return re.sub(r"(?a)\bD(\d+)\b", lambda m: self.day_head(int(m[1])) if 0 < int(m[1]) <= len(
             self.plan["days"]) else m[0], text)
 
     def name(self, finding):
@@ -396,7 +418,8 @@ class Report:
         if finding["check"] == "claimed_drive_min":
             return " → ".join(fmt_drive(x, self.t) for x in (
                 day["claimed_drive_min"], summary["drive_min"]))
-        text = f"{day['claimed_km']:.0f} → {summary['km']:.0f} km"
+        text = " → ".join(f"{x * self.per_km:.0f}" for x in (day["claimed_km"], summary["km"]))
+        text += f" {self.t['km']}"
         if summary["km"] < day["claimed_km"]:
             roads = vt.roads_of(stop.get("leg") or {} for stop in day["stops"][1:])
             text += f", {self.t['other_road']}" + (": " + ", ".join(roads) if roads else "")
@@ -508,8 +531,6 @@ class Report:
 
     def write_days(self):
         t = self.t
-        if "overview" in self.sections:
-            self.add("break")
         self.add("h2", t["days"])
         self.add("p", t["times_note"].format(pct=vt.rules_of(self.plan)["drive_buffer_pct"]))
         if self.left_out:  # the clocks of the evening before
@@ -546,20 +567,21 @@ class Report:
         if row.get("leg_km") is not None:
             leg = self.travel(row, stop["leg"])
         if stop.get("refuel"):
-            notes.append(t["refuel"])
+            electric = (self.plan.get("vehicle") or {}).get("charge_to_pct")
+            notes.append(t["charge" if electric else "refuel"])
         if stop.get("be_by"):
             notes.append(t["be_by"].format(time=stop["be_by"]))
         if vt.is_session(stop) and stop.get("kind") != "pass":  # there, hours start with check-in
             notes.append(t["starts"].format(time=stop["hours"][0]))
         roads = vt.as_list((stop.get("leg") or {}).get("via")) if leg and self.full else None
-        notes.append(roads and t["via"].format(roads=", ".join(roads)))
+        notes.append(roads and t["via"].format(roads=self.in_unit(", ".join(roads), "mi")))
         notes.append(self.full and stop.get("note") or stop.get("short"))
         return [when, label(self.plan, stop["place"], self.lang), leg,
                 " · ".join(filter(None, notes))]
 
     def travel(self, row, leg):
         """Distance and time of a leg, and how it is travelled when nobody drives all of it."""
-        t, km, lines = self.t, row["leg_km"], [fmt_drive(row["leg_min"], self.t)]
+        t, km, lines = self.t, row["leg_km"] * self.per_km, [fmt_drive(row["leg_min"], self.t)]
         if row["mode"] != "drive":
             way = t[row["mode"]] + (f" {round(km, 1):g} {t['km']}" if km else "")
         else:
@@ -604,12 +626,14 @@ class Report:
             return text
         return f"{text} · {self.t['paid' if paid else 'pay_later']}"
 
+    def ref(self, item):
+        return None if self.hide_refs else item.get("ref")
+
     def nights(self):
         return [(day["date"], day["stay"]) for day in self.plan["days"]
                 if day.get("stay") and not self.is_past(day["date"])]
 
     def write_bookings(self):
-        self.add("break")
         self.add("h2", self.t["bookings"])
         booked = [b for b in self.plan.get("bookings") or [] if not self.is_past(b.get("date"))]
         items = list(booked)
@@ -629,7 +653,7 @@ class Report:
                                   b.get("book_by") or b.get("date") or "", b.get("date") or ""))
         rows = [[b.get("book_by"), b.get("what"),
                  "\n".join(filter(None, (b.get("date"), b.get("time")))), self.status(b),
-                 b.get("ref"), " · ".join(filter(None, (
+                 self.ref(b), " · ".join(filter(None, (
                      b.get("cost") and f"{self.t['cost']} {self.money(b, b['cost'])}",
                      *self.stay_terms(b), b.get("cancel"), b.get("source"))))] for b in items]
         if rows:
@@ -644,7 +668,7 @@ class Report:
             cost, status = stay.get("cost"), self.status(stay)
             if stay.get("book_by") and stay.get("status") not in ("booked", "cancelled"):
                 status += f" · {self.t['book_by']} {stay['book_by']}"
-            terms = (*self.check_in(stay), *self.stay_terms(stay), stay.get("ref"),
+            terms = (*self.check_in(stay), *self.stay_terms(stay), self.ref(stay),
                      stay.get("cancel"), stay.get("source"))
             rows.append([night, self.stay_name(stay), stay.get("brand") or "—", stay.get("room"),
                          None if cost is None else self.money(stay, cost),
@@ -761,7 +785,7 @@ def to_markdown(blocks, layout="print"):
         kind = b[0]
         if kind in ("h1", "h2", "h3", "h4"):
             out.append("#" * int(kind[1]) + " " + flat(b[1]))
-        elif kind == "p":
+        elif kind in ("p", "small"):
             out.append(flat(b[1]))
         elif kind == "bullets":
             out.append("\n".join(f"- {flat(x)}" for x in b[1]))
@@ -802,10 +826,13 @@ a{color:var(--head)}h1,h2,h3,p,li,a{overflow-wrap:anywhere}
 """
 
 
-def linked(text, style=""):
-    """Escaped text with its web addresses as links, for HTML and for PDF paragraphs."""
+def linked(text, style="", short=False):
+    """Escaped text with its web addresses as links, for HTML and for PDF paragraphs. short
+    shows only the name of the site, for a narrow table cell."""
     parts = [html.escape(part) for part in re.split(f"({URL.pattern})", str(text))]
-    parts[1::2] = [f'<a href="{url}"{style}>{url}</a>' for url in parts[1::2]]
+    for n in range(1, len(parts), 2):
+        shown = re.sub(r"https?://(?:www\.)?([^/?#]+).*", r"\1", parts[n]) if short else parts[n]
+        parts[n] = f'<a href="{parts[n]}"{style}>{shown}</a>'
     return "".join(parts)
 
 
@@ -817,7 +844,7 @@ def to_html(blocks, title, lang="en"):
            f"<title>{esc(title)}</title><style>{CSS}</style>"]
     for b in blocks:
         kind = b[0]
-        if kind in ("h1", "h2", "h3", "h4", "p"):
+        if kind in ("h1", "h2", "h3", "h4", "p", "small"):
             out.append(f"<{kind}>{linked(b[1])}</{kind}>")
         elif kind == "bullets":
             out.append("<ul>" + "".join(f"<li>{linked(x)}</li>" for x in b[1]) + "</ul>")
@@ -825,8 +852,8 @@ def to_html(blocks, title, lang="en"):
             head = "".join(f"<th>{esc(h)}</th>" for h in b[1])
             cells = ["<td class=n>" if c in UNBROKEN else "<td class=w>" if c == "terms" else "<td>"
                      for c in b[4]]
-            body = "".join("<tr>" + "".join(f"{td}{linked(x)}</td>" for td, x in zip(cells, r))
-                           + "</tr>" for r in b[2])
+            body = "".join("<tr>" + "".join(f"{td}{linked(x, short=True)}</td>"
+                                             for td, x in zip(cells, r)) + "</tr>" for r in b[2])
             out.append(f'<div class="t"><table><tr>{head}</tr>{body}</table></div>')
     return "\n".join(out)
 
@@ -854,7 +881,7 @@ LANGUAGE_SCRIPTS = {"ja": "kana", "ko": "hangul", "zh": "han"}
 CID_FONTS = {"kana": ("HeiseiKakuGo-W5", "cp932"), "hangul": ("HYGothic-Medium", "cp949"),
              "han": ("STSong-Light", "gbk")}
 SEPARATORS = "·•"  # the report puts these between facts and before list items
-HYPHENS = SEPARATORS + "–—"  # printed as "-" if the font lacks them
+INSTEAD = {**dict.fromkeys(SEPARATORS + "–—", "-"), "©": "(c)"}  # if the font lacks them
 
 
 def east_asian_script(text, lang):
@@ -925,12 +952,12 @@ def to_pdf(blocks, path, title, lang="en", footnote="", font=None):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
-                                    Spacer, Table, TableStyle)
+    from reportlab.platypus import (ActionFlowable, CondPageBreak, KeepTogether, Paragraph,
+                                    SimpleDocTemplate, Table, TableStyle)
     text = SEPARATORS + "".join(x for _, x in strings([title, blocks]))
     regular, bold, missing = choose_fonts(text, lang, font)
-    plain = str.maketrans(dict.fromkeys(missing.intersection(HYPHENS), "-"))
-    missing.difference_update(HYPHENS)
+    plain = str.maketrans({c: INSTEAD[c] for c in missing.intersection(INSTEAD)})
+    missing.difference_update(INSTEAD)
     if missing:
         print(f"WARN: the PDF font has no shape for {len(missing)} characters, which may print as "
               f"empty boxes: {' '.join(sorted(missing)[:30])}. Set report.font to a TrueType font "
@@ -939,6 +966,8 @@ def to_pdf(blocks, path, title, lang="en", footnote="", font=None):
         print("WARN: a PDF cannot lay out right-to-left text; use --format html", file=sys.stderr)
     base = dict(fontName=regular, fontSize=9, leading=12.5)
     st = {"p": ParagraphStyle("p", **base, spaceAfter=3),
+          "small": ParagraphStyle("small", **{**base, "fontSize": 7.5, "leading": 9, "alignment": 1,
+                                              "textColor": colors.HexColor("#7a8594")}),
           "cell": ParagraphStyle("c", **{**base, "fontSize": 8.3, "leading": 11}),
           "th": ParagraphStyle("th", **{**base, "fontName": bold, "fontSize": 8.3, "leading": 11}),
           "h1": ParagraphStyle("h1", **{**base, "fontName": bold, "fontSize": 18, "leading": 23,
@@ -948,19 +977,19 @@ def to_pdf(blocks, path, title, lang="en", footnote="", font=None):
                                         "spaceBefore": 8, "spaceAfter": 4, "keepWithNext": 1}),
           "h3": ParagraphStyle("h3", **{**base, "fontName": bold, "fontSize": 11.5, "leading": 15,
                                         "textColor": colors.white, "backColor": colors.HexColor("#1f4e5f"),
-                                        "borderPadding": (4, 5, 4, 5), "spaceBefore": 4,
+                                        "borderPadding": (4, 5, 4, 5), "spaceBefore": 10,
                                         "spaceAfter": 7}),
           "h4": ParagraphStyle("h4", **{**base, "fontName": bold, "fontSize": 9.5,
                                         "spaceBefore": 5, "spaceAfter": 2, "keepWithNext": 1})}
     width = A4[0] - 30 * mm
 
-    def para(text, style):
+    def para(text, style, short=False):
         text, style = str(text).translate(plain), st[style]
         if re.search(CJK, text):  # it has no spaces to break lines at
             style = ParagraphStyle("cjk", parent=style, wordWrap="CJK")
-        return Paragraph(linked(text, ' color="#1f4e5f"').replace("\n", "<br/>"), style)
+        return Paragraph(linked(text, ' color="#1f4e5f"', short).replace("\n", "<br/>"), style)
 
-    story, day = [], None
+    story, day, head = [], None, 0
 
     def end_day():
         # A day stays on one page when it fits; a longer one flows on.
@@ -971,29 +1000,36 @@ def to_pdf(blocks, path, title, lang="en", footnote="", font=None):
 
     for b in blocks:
         kind = b[0]
-        if kind in ("h1", "h2", "h3", "break"):
+        if kind in ("h1", "h2", "h3", "small"):
             end_day()
-        if kind == "h3":
-            day = []
+        if kind == "h2":
+            head = len(story)
+        elif kind == "h3":  # the first day takes the heading of its section along
+            day, story[head:] = story[head:], []
+            head += 1
         out = story if day is None else day
-        if kind == "break":
-            story.append(PageBreak())
+        if kind == "small":
+            out.append(ActionFlowable(("credit", b[1])))
         elif kind in ("h1", "h2", "h3", "h4", "p"):
             out.append(para(b[1], kind))
         elif kind == "bullets":
             for x in b[1]:
                 out.append(para(f"• {x}", "p"))
         elif kind == "table":
+            if out and out[-1].getKeepWithNext():  # a long table starts below its heading
+                out[-1].keepWithNext = 0
+                out.insert(-1, CondPageBreak(45 * mm))
             weights = b[3]
             cols = [width * w / sum(weights) for w in weights]
-            data = [[para(h, "th") for h in b[1]]] + [[para(x, "cell") for x in r] for r in b[2]]
-            table = Table(data, colWidths=cols, repeatRows=1, splitInRow=1)
+            data = [[para(h, "th") for h in b[1]],
+                    *([para(x, "cell", short=True) for x in r] for r in b[2])]
+            table = Table(data, colWidths=cols, repeatRows=1, splitInRow=1, spaceAfter=10)
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3edf1")),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c5ced8")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f6f8fa")])]))
-            out += [table, Spacer(1, 5)]
+            out.append(table)
     end_day()
 
     def footer(canvas, doc):
@@ -1002,9 +1038,16 @@ def to_pdf(blocks, path, title, lang="en", footnote="", font=None):
         line = " · ".join((title, footnote, str(doc.page)))
         canvas.drawCentredString(A4[0] / 2, 9 * mm, line.translate(plain))
 
-    SimpleDocTemplate(path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
-                      topMargin=14 * mm, bottomMargin=16 * mm, title=title).build(
-        story, onFirstPage=footer, onLaterPages=footer)
+    def credit(line):
+        # In the bottom margin of the last page, so it never needs a page of its own.
+        line = para(line, "small")
+        line.wrapOn(doc.canv, width, 0)
+        line.drawOn(doc.canv, 15 * mm, 12 * mm)
+
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
+                            topMargin=14 * mm, bottomMargin=16 * mm, title=title)
+    doc.handle_credit = credit  # what ActionFlowable calls
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
 def check_fields(plan):
@@ -1019,6 +1062,9 @@ def check_fields(plan):
     fields += [("prep", plan.get("prep"), "an object")]
     fields += [(f"report.{key}", (plan.get("report") or {}).get(key), "a number")
                for key in ("max_words_per_day", "max_words_total")]
+    units = (plan.get("report") or {}).get("units")
+    if units not in (None, "km", "mi"):
+        raise vt.PlanError(f"report.units: expected km or mi, got {units!r}")
     for path, value, wanted in fields:
         if value is not None and vt.kind_of(value) != kinds[wanted]:
             raise vt.PlanError(f"{path}: expected {wanted}, got {value!r}")
@@ -1026,9 +1072,17 @@ def check_fields(plan):
 
 def private_fields(plan, report):
     """{kind of personal data the report would print: where it comes from}."""
-    printed = {kind for _, text in strings([report.title, report.blocks])
-               for kind in personal_data(text)}
-    return {kind: ", ".join(path for path, text in strings(plan) if kind in personal_data(text))
+    def plain(text):  # "HX 43-21", "#hx4321" and "?ref=HX%204321" are one reference, 16:41 none
+        return re.sub(r"[^\w:]|_", "", unquote(text)).lower()
+    hidden = {plain(part) for path, ref in strings(plan if report.hide_refs else {})
+              if path.endswith(".ref") for part in (ref, *re.findall(r"[^\s,:]*\d[^\s,:]*", ref))}
+
+    def kinds(text):
+        return personal_data(text) | {
+            "booking reference" for ref in hidden if len(ref) > 3 and ref in plain(text)}
+    printed = {kind for _, text in strings([report.title, report.blocks]) for kind in kinds(text)}
+    return {kind: ", ".join(path for path, text in strings(plan) if kind in kinds(text)
+                            and not (hidden and path.endswith(".ref")))
             or "the title" for kind in sorted(printed)}
 
 
@@ -1049,13 +1103,16 @@ def warnings(plan, report, layout, private):
                      "them in report.labels.messages, keyed by the English sentence.")
     found += [f"the report seems to contain a {kind}, from {where}. Leave out personal data: "
               "people print and share reports." for kind, where in private.items()]
+    if report.t["km"].strip(" .").lower() in ("mi", "mile", "miles") and not report.miles:
+        found.append("report.labels.km changes only the word, so every distance is still in km. "
+                     'Set report.units to "mi" instead')
     if layout == "phone":
         budget = prefs.get("max_words_per_day") or 200
         for head, words in day_lengths(report.blocks):
             if words > budget:
                 found.append(f"{head} is about {words} words; phone budget is {budget}. "
                              "Shorten the notes (use `short`) rather than dropping facts.")
-        total = word_count(to_markdown(report.blocks, layout))
+        total = word_count(to_markdown([b for b in report.blocks if b[0] != "small"], layout))
         limit = prefs.get("max_words_total") or max(1600, 400 + budget * len(plan["days"]))
         if total > limit:
             found.append(f"report is about {total} words; phone budget is {limit}. Use --detail "
@@ -1091,7 +1148,8 @@ def render(args):
     opts = {"lang": args.lang or prefs.get("lang") or "en",
             "detail": args.detail or prefs.get("detail") or "full",
             "sections": [name for name in SECTIONS if name in sections],
-            "title": args.title or prefs.get("title"), "today": today, "start": start}
+            "title": args.title or prefs.get("title"), "today": today, "start": start,
+            "hide_refs": args.hide_refs}
     layout = args.layout or prefs.get("layout") or ("phone" if fmt == "md" else "print")
     report = Report(plan, result, opts)
     blocks, title = report.blocks, report.title
@@ -1134,6 +1192,8 @@ def main():
     parser.add_argument("--today", help="YYYY-MM-DD, for book-by checks (default: today)")
     parser.add_argument("--from", dest="start", metavar="DATE",
                         help="YYYY-MM-DD: leave out what has an earlier date")
+    parser.add_argument("--hide-refs", action="store_true",
+                        help="leave out booking references, for a copy to share")
     args = parser.parse_args()
     if args.print_labels:
         labels = {k: v for k, v in TEXT["en"].items() if k != "st"}
