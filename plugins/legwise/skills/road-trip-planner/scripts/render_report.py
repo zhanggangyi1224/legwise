@@ -77,6 +77,8 @@ TEXT = {
                              "were not checked.",
         "verdict_unknown": "Everything checked fits. {n} details still need confirming.",
         "verdict_unknown_1": "Everything checked fits. {n} detail still needs confirming.",
+        "also_warn": "{n} more things are worth knowing.",
+        "also_warn_1": "{n} more thing is worth knowing.",
         "verdict_warn": "Every check passes, with {n} things worth knowing.",
         "verdict_warn_1": "Every check passes, with {n} thing worth knowing.",
         "verdict_pass": "Every check passes.", "checked_on": "Checked {date}",
@@ -403,9 +405,9 @@ class Report:
             return self.place(finding)
         if check == "backup":
             return f"{finding['item']}: {self.say(message, check)}"
-        if check == "fact":
+        if check == "fact" and finding["item"]:
             return message.split(": ", 1)[-1]
-        if check in ("booking", "book_by"):
+        if check == "book_by":
             names = {vt.item_id(b): b.get("what") for b in self.plan["bookings"]}
             return names.get(finding["item"]) or message
         if check in TRIP_WIDE:  # the number of visits, or the names of the hotels
@@ -446,8 +448,8 @@ class Report:
 
     def open_items(self):
         """(what to confirm, what is worth knowing). Drives nobody measured, safety warnings,
-        other figures than the source's and changed limits are listed whatever the options, and
-        what an option leaves out is counted."""
+        other figures than the source's, changed limits and tickets that don't fit the plan are
+        listed whatever the options, and what an option leaves out is counted."""
         def value(x):
             if isinstance(x, bool):
                 return "on" if x else "off"
@@ -474,7 +476,10 @@ class Report:
                 if self.full:
                     notes += self.grouped(rest)
                     rest = []
-        names = [self.name(f) for f in rest]
+        tickets = [f for f in rest if (f["check"], f["level"], f["day"]) == (
+            "booking", vt.WARN, None)]
+        notes += self.grouped(tickets)
+        names = [self.name(f) for f in rest if f not in tickets]
         if names:
             notes.append(" · ".join(f"{n} ({names.count(n)})" for n in dict.fromkeys(names)))
         return confirm, notes
@@ -500,9 +505,11 @@ class Report:
             verdict.append(self.count("verdict_unrouted", missing))
         if untimed:
             verdict.append(self.count("verdict_untimed", untimed))
-        if not verdict:
-            verdict = [self.count("verdict_unknown", counts["UNKNOWN"]) if counts["UNKNOWN"] else
-                       self.count("verdict_warn", counts["WARN"]) if counts["WARN"] else
+        if not verdict and counts["UNKNOWN"]:
+            verdict = [self.count(key, counts[level]) for key, level in (
+                ("verdict_unknown", "UNKNOWN"), ("also_warn", "WARN")) if counts[level]]
+        elif not verdict:
+            verdict = [self.count("verdict_warn", counts["WARN"]) if counts["WARN"] else
                        t["verdict_pass"]]
         self.add("p", f"{self.checked()}: {' '.join(verdict)}")
         days = [self.count(key, n) for key, n in (
@@ -1055,10 +1062,17 @@ def check_fields(plan):
     kinds = {"text": str, "an object": dict, "a number": "number"}
     fields = [(f"days[{n}].{key}", day.get(key), "text")
               for n, day in enumerate(plan["days"]) for key in ("title", "intro")]
+    fields += [(f"days[{n}].stops[{i}].{key}", stop.get(key), "text")
+               for n, day in enumerate(plan["days"]) for i, stop in enumerate(day["stops"])
+               for key in ("note", "short")]
     fields += [(f"places.{pid}.label", place.get("label"), "an object")
                for pid, place in plan["places"].items()]
     fields += [(f"contingencies[{n}]", item, "an object")
                for n, item in enumerate(plan.get("contingencies") or [])]
+    fields += [(f"{name}[{n}].{key}", item.get(key), "text") for name, keys in (
+        ("facts", ("source",)), ("bookings", ("what", "date", "source", "cancel")),
+        ("contingencies", ("risk", "trigger", "plan", "source")))
+        for n, item in enumerate(plan.get(name) or []) if isinstance(item, dict) for key in keys]
     fields += [("prep", plan.get("prep"), "an object")]
     fields += [(f"report.{key}", (plan.get("report") or {}).get(key), "a number")
                for key in ("max_words_per_day", "max_words_total")]
@@ -1150,7 +1164,7 @@ def render(args):
             "sections": [name for name in SECTIONS if name in sections],
             "title": args.title or prefs.get("title"), "today": today, "start": start,
             "hide_refs": args.hide_refs}
-    layout = args.layout or prefs.get("layout") or ("phone" if fmt == "md" else "print")
+    layout = (args.layout or prefs.get("layout") or "phone") if fmt == "md" else "print"
     report = Report(plan, result, opts)
     blocks, title = report.blocks, report.title
 

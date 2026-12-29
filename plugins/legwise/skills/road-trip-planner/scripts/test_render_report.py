@@ -156,6 +156,9 @@ class Report(unittest.TestCase):
                                   text=True)
         self.assertEqual(done.returncode, 0)
         self.assertIn("phone budget", done.stderr)
+        plan["report"]["layout"] = "phone"  # only Markdown has one
+        for out, expected in (("r.md", True), ("r.html", False)):
+            self.assertEqual("phone budget" in run_cli(plan, out=out)[0].stderr, expected)
 
     def test_brief_keeps_only_open_requirements(self):
         md = rr.to_markdown(blocks(clean_plan(), detail="brief", sections=["issues"]))
@@ -378,9 +381,16 @@ class Honest(unittest.TestCase):
         plan["hard_constraints"].append({"id": "m", "nl": "quiet rooms", "type": "manual"})
         md = rr.to_markdown(blocks(plan))
         self.assertIn(": Everything checked fits. 2 details still need confirming.\n", md)
+        warned = long_drive()
+        warned["facts"][0]["status"] = "unverified"
+        self.assertIn(": Everything checked fits. 1 detail still needs confirming. 1 more thing is "
+                      "worth knowing.\n", rr.to_markdown(blocks(warned)))
         for line in ("[met] max 200 km", "[to confirm] quiet rooms", "Facts to check: x"):
             self.assertIn(f"- {line}\n", md)
         self.assertIn("- test fixture (2026-11-01)\n", md)
+        plan["facts"] = []
+        self.assertIn("- Facts to check: no facts recorded, so nothing in this plan has a source\n",
+                      rr.to_markdown(blocks(plan)))
 
     def test_days_without_a_departure_time_do_not_fit(self):
         plan = calm_plan()
@@ -512,8 +522,24 @@ class Honest(unittest.TestCase):
         plan = clean_plan()
         plan["bookings"] = [{"what": "Kayak tour", "status": "pending"},
                             {"what": "Museum entry", "status": "booked"}]
-        self.assertIn("- Booking status: Kayak tour\n",
+        self.assertIn("- Booking status: Kayak tour: ordered but payment not confirmed\n",
                       rr.to_markdown(blocks(plan, sections=["issues"])))
+
+    def test_ticket_that_does_not_fit_always_says_why(self):
+        plan = calm_plan()
+        plan["places"]["m"] = {"name": "M", "tz": "Australia/Adelaide"}
+        plan["days"][0]["stay"]["paid"] = "pending"  # routine: the bookings table says so
+        plan["bookings"] = [
+            {"what": "Museum", "place": "m", "date": "2026-11-10", "status": "booked"},
+            {"what": "Flight", "place": "c", "date": "2026-11-10", "status": "booked"}]
+        lines = ("Museum: booked, but the plan has no stop there: if the stop was cut, cancel it or "
+                 "ask for a refund; Flight: dated 2026-11-10, but the plan is there on 2026-11-11")
+        self.assertIn(f"- Booking status: Day 1 · Tue 10 Nov B; {lines}\n",
+                      rr.to_markdown(blocks(plan)))
+        written = dict(plan, report={"open_items": ["Pack a hat"]})
+        for md in (rr.to_markdown(blocks(plan, detail="brief")), rr.to_markdown(blocks(written)),
+                   rr.to_markdown(blocks(plan, sections=["days"]))):
+            self.assertIn(f"- Booking status: {lines}\n- Booking status (1)\n", md)
 
     def test_figures_of_the_source_are_shown_beside_the_routed_ones(self):
         plan = clean_plan()
@@ -533,7 +559,11 @@ class Honest(unittest.TestCase):
             {"risk": "Snow", "plan": "go round", "plan_file": "good.json"},
             {"risk": "Flood", "plan_file": "bad.json", "decide_by": "2026-11-01"},
             {"risk": "Fire", "plan_file": "none.json"}, {"risk": "Rain", "plan": "museums"}]
-        good, bad = calm_plan(), tour(refuel=False)
+        good, bad, unseen = calm_plan(), tour(refuel=False), calm_plan()
+        unseen["days"][0]["stops"][1]["leg"]["via"] = ["C149 (40 km)"]
+        _, text = run_cli(plan, beside=(("good.json", unseen),))
+        self.assertRegex(text, r"\n- Snow: go round · backup plan good.json leaves open: no road "
+                               r"check recorded for these dates: .* on C149\n")
         for detail in ("full", "brief"):
             done, text = run_cli(plan, "--detail", detail,
                                  beside=(("good.json", good), ("bad.json", bad)))
@@ -1185,6 +1215,16 @@ class Errors(unittest.TestCase):
         for block, change, path in [
                 ("days", [{**clean_plan()["days"][0], "title": 5}], "days[0].title"),
                 ("days", [{**clean_plan()["days"][0], "intro": ["x"]}], "days[0].intro"),
+                ("days", [{**clean_plan()["days"][0], "stops": [
+                    {"place": "a", "kind": "start", "note": ["x"]}]}], "days[0].stops[0].note"),
+                ("facts", [{**clean_plan()["facts"][0], "source": ["x", "y"]}],
+                 "facts[0].source"),
+                ("bookings", [{"what": "Tour", "status": "walk_up", "cancel": ["x"]}],
+                 "bookings[0].cancel"),
+                ("bookings", [{"what": "Pass", "status": "walk_up",
+                               "date": ["2026-11-10", "2026-11-11"]}], "bookings[0].date"),
+                ("contingencies", [{"risk": "Snow", "trigger": ["x"]}],
+                 "contingencies[0].trigger"),
                 ("prep", ["Fill the tank"], "prep"),
                 ("contingencies", ["Road closed"], "contingencies[0]"),
                 ("places", {**clean_plan()["places"],

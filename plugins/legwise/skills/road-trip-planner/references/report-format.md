@@ -29,7 +29,7 @@ Only the report uses these fields, and none is required. Whatever the sections c
 | `sections` | Any of `overview`, `days`, `bookings`, `hotels`, `issues`, `prep` and `sources`, always in this order |
 | `layout` | Markdown only: `phone`, the default, turns tables into lists. `print` keeps them |
 | `title` | Instead of the trip's name |
-| `open_items` | A list that replaces the open questions and routine warnings, so name every unknown that matters in it. Failures, safety warnings, legs to measure, days without `depart`, claimed figures that differ and changed rules are always shown, and what the list replaces is counted |
+| `open_items` | A list that replaces the open questions and routine warnings, so name every unknown that matters in it. Failures, safety warnings, legs to measure, days without `depart`, claimed figures that differ, tickets that don't fit the plan and changed rules are always shown, and what the list replaces is counted |
 | `labels` | Translated labels, or other wording for single English ones |
 | `font` | `{"regular": path, "bold": path}` for PDF, when the system fonts lack characters the report uses. It must be a TrueType font |
 | `max_words_per_day` | Default 200. In the phone layout, the script warns when a day is longer. Web addresses and road names with their distance don't count |
