@@ -2,7 +2,7 @@
 
 2026-12-23 → 2026-12-28 · 6 days · 3 travellers · Total 1124 km · longest day 3 h 48
 
-Checked 2026-11-09: Everything checked fits. 5 details still need confirming.
+Checked 2026-11-09: Everything checked fits. 6 details still need confirming.
 
 - **Day 1 · Wed 23 Dec** Land, pick up car, Geelong · 78 km · Driving 1 h 07 · Sunset 20:45 · Holiday Inn & Suites Geelong (IHG)
 - **Day 2 · Thu 24 Dec** Great Ocean Road: Torquay to Port Campbell · 213 km · Driving 3 h 48 · Sunset 20:53 · Port Campbell Motor Inn
@@ -105,27 +105,28 @@ depart 09:05 · 51 km · Driving 1 h 10 · Sunset 20:31
 
 #### To confirm
 
-- IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has the Crowne Plaza, on the waterfront.
+- Rental: ask whether both drivers qualify (age, years licensed).
+- IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has a Crowne Plaza.
 - Hotel prices not checked yet: filter ≤A$350, 1 room for 3, free cancellation.
 - Apollo Bay: ask the IGA about its hours on 24 Dec, or buy the food in Lorne.
 - Victoria Lodge: ask who is at the desk on Christmas Day.
-- Christmas dinner: few places open; self-cater or book in Portland now.
+- Christmas dinner in Portland: book now, or self-cater.
 
 #### Worth knowing
 
 - Checked with changed limits: sunset buffer min 30 → 60
-- Hotel check-in time (2) · Booking status (5) · Facts to check (2) · Book-by date (2)
+- Hotel check-in time (2) · Booking status (5) · Facts to check (3) · Book-by date (2)
 
 ## Before you go
 
 #### Checklist
 
-- Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; unsealed roads are excluded.
+- Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; no unsealed roads.
 - Book the free Twelve Apostles slot.
 - On 24 Dec, buy Christmas food in Lorne or Apollo Bay and fill the tank.
 - Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.
 - Check VicTraffic (Traffic SA from 26 Dec) and the fire danger rating each evening.
-- SA clocks are 30 min behind Victoria from 26 Dec.
+- SA clocks are 30 min behind Victoria.
 - Download offline maps. Emergency: 000.
 
 #### Packing
@@ -136,3 +137,5 @@ depart 09:05 · 51 km · Driving 1 h 10 · Sunset 20:31
 - Picnic gear and a cooler bag for Christmas Day
 - Car charger and phone mount
 - Motion-sickness tablets: the road is very winding
+
+Distances and drive times: © OpenStreetMap contributors, routed with OSRM.

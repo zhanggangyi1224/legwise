@@ -18,18 +18,18 @@ Listed in the [Build with Claude](https://www.buildwithclaude.com) plugin market
 - **Uses real distances.** Distances, drive times, roads and ferries come from OpenStreetMap (Nominatim and OSRM). It shows which place each name matched, and map points far from any road.
 - **Checks the plan with a script** (`verify_trip.py`). Every check returns PASS, FAIL or UNKNOWN: a missing distance, opening time or hotel source shows as unknown, not as a pass. It takes recorded opening hours as given, and warns if they weren't looked up for the day of the visit. It covers:
   - arrival before sunset, which it computes itself
-  - fuel range between refuel stops
+  - fuel range between refuel stops, or battery range and charging time for an electric car
   - opening hours, closing days, last entry and arrive-by times
   - hotel check-in times, and beds for everyone
   - booking rules for every sight, such as timed entry, tickets or rooms booked for the wrong date or time, and book-by dates
   - ferries on the way, roads recorded as closed, and whether roadworks were looked up
-  - daily distance and driving limits, budget, nights at a chosen hotel brand, things to avoid, and days with no sightseeing
+  - daily distance and driving limits, long days, lunch stops, budget, nights at a chosen hotel brand, things to avoid, and days with no sightseeing
   - backup plans, checked like the main one
 - **Edits must not regress.** A changed plan is compared with the previous one. An edit that adds or worsens a failure is rejected. So is one that leaves something new unknown, loosens a limit or requirement, or moves something booked, unless you asked for that. What an accepted edit makes worse is listed.
 - **Optimises:**
   - `order_stops.py` finds the order with the least driving within a day, keeping fixed-time stops in place.
   - `choose_nights.py` chooses where to sleep each night to get the most nights at a preferred hotel brand, or the lowest price, within your limits, and lists near misses.
-- **Prints a fixed-format report** (`render_report.py`) in PDF, HTML or Markdown, full or brief, with the sections you choose. Markdown defaults to a phone layout without tables. Times and distances come from the checker, so the report can't disagree with it, and a plan that fails a check opens with what must be fixed.
+- **Prints a fixed-format report** (`render_report.py`) in PDF, HTML or Markdown, full or brief, with the sections you choose, in km or miles. Markdown defaults to a phone layout without tables. Times and distances come from the checker, so the report can't disagree with it, and a plan that fails a check opens with what must be fixed.
 - **Keeps up as plans change.** You paste booking confirmations and it records them and saves each version. During the trip it checks, and can print, only what is still ahead. It is told never to repeat emails, phone numbers or ID numbers. The report refuses to print an email address, and warns about what looks like other personal data.
 
 ## Install
@@ -72,9 +72,9 @@ mkdir -p ~/.claude/skills
 cp -r legwise/plugins/legwise/skills/road-trip-planner ~/.claude/skills/
 ```
 
-**On claude.ai:** download `road-trip-planner-skill-v1.3.0.zip` from [Releases](https://github.com/zhanggangyi1224/legwise/releases/latest), turn on code execution and file creation, and upload the zip as a custom skill ([steps](https://support.claude.com/en/articles/12512180)). Routing needs network access: see [Limits](#limits).
+**On claude.ai:** download `road-trip-planner-skill-v1.4.0.zip` from [Releases](https://github.com/zhanggangyi1224/legwise/releases/latest), turn on code execution and file creation, and upload the zip as a custom skill ([steps](https://support.claude.com/en/articles/12512180)). Routing needs network access: see [Limits](#limits).
 
-The scripts need only Python 3.9+ and the standard library, plus `tzdata` on Windows (`pip install tzdata`). PDF output also needs `reportlab` (`pip install reportlab`, or `pip install "reportlab<5.1"` on Python 3.9).
+The scripts need only Python 3.9+ and the standard library, plus `tzdata` on Windows (`pip install tzdata`). PDF output also needs `reportlab` (`pip install reportlab`, or `pip install "reportlab<5.1"` on Python 3.9). If pip says that Python is "externally managed", as Homebrew's is, use a virtual environment and its Python.
 
 ## Use
 
@@ -90,10 +90,11 @@ python3 $S/order_stops.py trip.json --day 3        # least-driving visit order
 python3 $S/verify_trip.py trip.json                # check the plan
 python3 $S/verify_trip.py new.json --baseline trip.json   # accept or reject an edit
 python3 $S/render_report.py trip.json --out trip.pdf --lang fr   # any language; see report.labels
-python3 $S/render_report.py trip.json --out rest.md --from 2026-12-26
+python3 $S/render_report.py trip.json --out rest.md --from 2026-12-26   # what is still ahead
+python3 $S/render_report.py trip.json --out copy.pdf --hide-refs   # to share: no booking references
 ```
 
-The plan file format is documented in `references/plan-format.md`. `examples/` has a complete plan for a fictional trip, its backup plan, and its reports as phone Markdown and print PDF. It was planned on 9 November 2026 and its book-by dates have passed since, so use that date:
+The plan file format is documented in `references/plan-format.md`, and the report's texts and options in `references/report-format.md`. `examples/` has a complete plan for a fictional trip, its backup plan, and its reports as phone Markdown and print PDF. It was planned on 9 November 2026 and its book-by dates have passed since, so use that date:
 
 ```bash
 P=examples/melbourne-adelaide-christmas.json
@@ -138,7 +139,7 @@ plugins/legwise/
   .claude-plugin/plugin.json        plugin manifest
   skills/road-trip-planner/
     SKILL.md                        the skill
-    references/                     intake, research, plan format, bookings and prep
+    references/                     intake, research, plan and report format, prep
     scripts/                        routing, checker, optimisers, report renderer, tests
 examples/                           a fictional trip, its backup plan and its reports
 evaluation/                         blind comparison: rubric, answers, outputs, subtotals

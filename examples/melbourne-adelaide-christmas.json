@@ -631,6 +631,11 @@
       "status": "verified",
       "source": "https://locations.ampol.com.au/en/ampol-kingston",
       "checked": "2026-11-09"
+    },
+    {
+      "id": "f19",
+      "claim": "The rental firm accepts both drivers (age, years licensed)",
+      "status": "unverified"
     }
   ],
   "days": [
@@ -1414,12 +1419,12 @@
   ],
   "prep": {
     "checklist": [
-      "Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; unsealed roads are excluded.",
+      "Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; no unsealed roads.",
       "Book the free Twelve Apostles slot.",
       "On 24 Dec, buy Christmas food in Lorne or Apollo Bay and fill the tank.",
       "Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.",
       "Check VicTraffic (Traffic SA from 26 Dec) and the fire danger rating each evening.",
-      "SA clocks are 30 min behind Victoria from 26 Dec.",
+      "SA clocks are 30 min behind Victoria.",
       "Download offline maps. Emergency: 000."
     ],
     "packing": [
@@ -1445,11 +1450,12 @@
       "prep"
     ],
     "open_items": [
-      "IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has the Crowne Plaza, on the waterfront.",
+      "Rental: ask whether both drivers qualify (age, years licensed).",
+      "IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has a Crowne Plaza.",
       "Hotel prices not checked yet: filter ≤A$350, 1 room for 3, free cancellation.",
       "Apollo Bay: ask the IGA about its hours on 24 Dec, or buy the food in Lorne.",
       "Victoria Lodge: ask who is at the desk on Christmas Day.",
-      "Christmas dinner: few places open; self-cater or book in Portland now."
+      "Christmas dinner in Portland: book now, or self-cater."
     ]
   }
 }

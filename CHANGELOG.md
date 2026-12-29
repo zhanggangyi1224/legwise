@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.0 (2026-12-30)
+
+Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.0 format still load with the same verdicts, but may gain two warnings: `long_day` and `meal`. Translated reports need the new labels `mi`, `charge`, `credit`, `checks.long_day` and `checks.meal`: run `render_report.py --print-labels` again.
+
+### Added
+
+- Electric cars: `vehicle.charge_to_pct` is how full the battery is after a charge on the way. At a day's first or last stop, charging fills it. A charger without a charging time is unknown. An edit that raises or removes the field needs `--dropped charge_to_pct`.
+- A warning that names the days with more than 8 hours of driving, or 7 if `drivers` is 1 in `preferences` (or in `vehicle`, where older plans have it). The rule `long_day_drive_min` changes the limit, and a `max_daily_drive_min` requirement replaces the warning, which the edit check doesn't count as an improvement. Changing `drivers` from 1 loosens that rule, so the edit check asks for `--dropped long_day_drive_min`.
+- A warning that names the days with 5 hours or more of driving and no lunch stop. A stop of the kind `meal`, or `"meal": true` on another stop, counts as one if they are there at some time between 11:00 and 16:00.
+- `report.units`: `mi` prints every distance and speed in miles. The plan and the checker stay in km. Relabelling `km` as miles gives a warning, because it changes only the word.
+- `render_report.py --hide-refs` leaves out the booking references, for a copy to someone outside the trip, and warns if one is still in another text.
+- Reports with routed drives end with the credit for OpenStreetMap and OSRM.
+- The skill now asks about drivers under 25, 70 or over, or licensed for under two years, and records whether the rental firm accepts every driver and lets the car into every country. It looks up vignettes, restricted zones, number-plate registration and the equipment each country requires, plans more time and a spare day for snow, gravel or strong wind, and reminds drivers who are used to the other side of the road which side to keep to.
+- `references/report-format.md`, with the fields, options and labels of the report. They were in `plan-format.md`.
+- A README note for a Python that refuses `pip install`, such as Homebrew's.
+
+### Changed
+
+- PDF reports no longer start the days and the bookings on a new page. The example has 4 pages instead of 6.
+- In the tables of PDF and HTML reports, a link shows only the site's name. It still opens the full address.
+- A stay's `cost` is defined as the total for the night with taxes and mandatory fees, and the intake asks for the budget that way.
+
+### Fixed
+
+- Moving an unbooked night to another town is no longer listed as a new warning by the edit check.
+- A PDF that ends with a table no longer risks an empty last page.
+- A translated `km` label is also used for the figures of an imported itinerary.
+- In a translated checker sentence, a day or a driving time that touches a Chinese or Japanese character is written out like any other.
+- A plan with a list under `rules` is told which field is wrong.
+
 ## 1.3.0 (2026-12-30)
 
 Fewer questions, more about the road itself, and use during the trip. Plans in the 1.2.0 format still load, unless a field that is now checked holds another kind of value (see Changed). Before the trip they keep their findings, but may gain some: a budget is unknown until every booked item has a `cost` (0 if it is in `extra_costs`), a `decide_by` date that has passed gives a warning, and coordinates far from the time zone are unknown. Ferries: see Changed. Run `route_legs.py --force` once to get the roads and ferries of legs routed before. Translated reports need the new labels: run `render_report.py --print-labels` again.

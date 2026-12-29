@@ -27,7 +27,7 @@ The checker and the report renderer work offline, and `order_stops.py` and `choo
 
 ## Personal data in your plan
 
-You may paste booking confirmations into the conversation so the plan can record them. The skill tells Claude to record only what the plan needs, such as booking references, and not to repeat emails, phone numbers, addresses or ID numbers. The report renderer refuses to write a report that contains an email address, and warns about one written with spaces and about what looks like a phone, card or passport number, a date of birth or a link that opens a booking. It can miss some, so read a report before you share it.
+You may paste booking confirmations into the conversation so the plan can record them. The skill tells Claude to record only what the plan needs, such as booking references, and not to repeat emails, phone numbers, addresses or ID numbers. The report renderer refuses to write a report that contains an email address, and warns about one written with spaces and about what looks like a phone, card or passport number, a date of birth or a link that opens a booking. It can miss some, so read a report before you share it. Reports print your booking references, because you need them on the road. For a copy to someone outside the trip, `render_report.py --hide-refs` leaves them out, and warns if one of four or more characters is still in another text.
 
 ## Children
 
