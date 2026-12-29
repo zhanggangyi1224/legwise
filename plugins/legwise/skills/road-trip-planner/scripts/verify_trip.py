@@ -42,11 +42,15 @@ DEFAULT_RULES = {
     "min_plausible_kmh": 65,
     "book_by_warn_days": 7,
     "departure_day_max_drive_min": 90,
+    "long_day_drive_min": 480,
     "unknown_hours_window": ["09:00", "17:00"],
 }
 # Rules where a higher number is the looser setting. For the rest it is the stricter one.
 HIGHER_IS_LOOSER = {"night_ok_max_min", "max_continuous_drive_min", "max_fact_age_days",
-                    "claimed_km_tolerance_pct", "departure_day_max_drive_min"}
+                    "claimed_km_tolerance_pct", "departure_day_max_drive_min",
+                    "long_day_drive_min"}
+LONG_DAY_ALONE = 420  # long_day_drive_min for a single driver, unless the plan sets it
+LUNCH_DRIVE_MIN = 300  # a day with this much driving needs a stop for lunch
 MAX_KMH = 130
 # What the edit gate measures: metric, label, unit, 1 if higher is better, smallest real gain.
 # Only the ones in minutes depend on every drive having a time.
@@ -86,7 +90,7 @@ ROUTED = "OSRM demo server"  # a leg whose source starts with this came from rou
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 NUMBERS = {"km", "drive_min", "dwell_min", "cost", "claimed_km", "claimed_drive_min", "range_km",
-           "fuel_left_km", "ferry_min", "off_road_km", "sleeps"}
+           "fuel_left_km", "ferry_min", "off_road_km", "sleeps", "charge_to_pct"}
 FLAGS = {"refuel", "night_ok"}
 TEXTS = {"name", "place", "ferry", "closed", "time", "topic"}
 TEXT_LISTS = {"tags", "closed_on", "hotel_brands", "via"}
@@ -95,7 +99,7 @@ FIELDS = {
              "days", "bookings", "extra_costs", "overnight_candidates", "contingencies", "prep",
              "report"},
     "rules": set(DEFAULT_RULES),
-    "vehicle": {"type", "range_km"},
+    "vehicle": {"type", "range_km", "charge_to_pct"},
     "places": {"name", "tz", "lat", "lon", "query", "tags", "label", "matched", "geocoded_from"},
     "preferences": {"hotel_brands"},
     "facts": {"id", "claim", "status", "source", "checked", "topic"},
@@ -106,7 +110,7 @@ FIELDS = {
     "days": {"date", "depart", "claimed_km", "claimed_drive_min", "fuel_left_km", "stops", "stay",
              "title", "intro", "tips"},
     "stops": {"place", "kind", "dwell_min", "hours", "hours_for", "closed_on", "last_entry",
-              "refuel", "be_by", "fixed", "booking", "note", "short", "leg"},
+              "refuel", "meal", "be_by", "fixed", "booking", "note", "short", "leg"},
     "leg": {"km", "drive_min", "source", "night_ok", "from", "to", "mode", "via", "ferry_min",
             "ferry", "off_road_km", "closed"},
     "stay": {"name", "place", "status", "date", "check_in_from", "check_in_until",
@@ -263,9 +267,14 @@ def places_where(plan, test):
     return Counter(stop["place"] for day in plan["days"] for stop in day["stops"] if test(stop))
 
 
+def one_driver(plan):  # plans from before 1.4.0 have the number in vehicle
+    return {**(plan.get("vehicle") or {}), **(plan.get("preferences") or {})}.get("drivers") == 1
+
+
 def rules_of(plan):
     """The plan's rules, with the defaults for those it leaves out."""
-    return {**DEFAULT_RULES, **(plan.get("rules") or {})}
+    alone = {"long_day_drive_min": LONG_DAY_ALONE} if one_driver(plan) else {}
+    return {**DEFAULT_RULES, **alone, **(plan.get("rules") or {})}
 
 
 def brands_of(plan):
@@ -360,7 +369,6 @@ class Checker:
         self.today = today
         self.path = path  # the plan file, with its backup plans beside it. None: don't check them
         self.days_done = 0  # days before today, once the trip is under way
-        self.rules = rules_of(plan)
         self.places = plan.get("places") or {}
         self.findings = []
         self.days = []
@@ -400,6 +408,7 @@ class Checker:
         self.check_hours_dates()
         self.check_fuel()
         self.check_breaks()
+        self.check_long_days()
         self.check_stays()
         self.check_departure_day()
         self.check_entry_rules()
@@ -420,11 +429,15 @@ class Checker:
             default = DEFAULT_RULES.get(name, value)
             if kind_of(value) != kind_of(default):
                 raise PlanError(f"rules.{name}: expected a value like {default!r}, got {value!r}")
+        self.rules = rules_of(plan)
         window = self.rules["unknown_hours_window"]
         if len(window) != 2:
             raise PlanError(f"rules.unknown_hours_window: expected two times, got {window!r}")
         for text in window:
             parse_hhmm(text, "rules.unknown_hours_window")
+        charge = (plan.get("vehicle") or {}).get("charge_to_pct")
+        if charge is not None and not 0 < charge <= 100:
+            raise PlanError(f"vehicle: charge_to_pct must be over 0 and up to 100, got {charge!r}")
         for pid, place in self.places.items():
             self.validate_place(pid, place)
         for day_no, day in enumerate(plan["days"], 1):
@@ -887,20 +900,25 @@ class Checker:
 
     def check_fuel(self):
         """One FAIL for each stretch between refuels that is longer than the usable range."""
-        range_km = (self.plan.get("vehicle") or {}).get("range_km")
+        vehicle = self.plan.get("vehicle") or {}
+        range_km, charge = vehicle.get("range_km"), vehicle.get("charge_to_pct")
         if not range_km:
             self.add(UNKNOWN, "fuel", TRIP, "vehicle range_km is not set")
             return
-        stretches = []
+        tank, refuel, refuelling = ("battery", "charge", "charging") if charge else (
+            "tank", "refuel", "refuelling")
+        stretches, untimed = [], []
 
         def fill(start, left, pump=None):
             """Start a stretch. out is where it runs dry, lost if a leg on it has no distance."""
             stretches.append({"start": start, "km": 0.0, "out": None, "lost": False, "pump": pump,
-                              "usable": left * (1 - self.rules["fuel_reserve_pct"] / 100)})
-        fill("the start (a full tank is assumed)", range_km)
+                              "usable": left * (1 - self.rules["fuel_reserve_pct"] / 100),
+                              "left": left})
+        fill(f"the start (a full {tank} is assumed)", range_km)
         for day_no, index, stop in self.walk():
             leg, spot = stop.get("leg") or {}, self.spot(day_no, stop["place"])
-            left = self.plan["days"][day_no - 1].get("fuel_left_km")
+            day = self.plan["days"][day_no - 1]
+            left = day.get("fuel_left_km")
             if not index and left is not None:
                 fill(f"the start of D{day_no} ({left:g} km left)", min(left, range_km))
             now = stretches[-1]
@@ -914,12 +932,18 @@ class Checker:
                     not now["out"] or index and self.is_done(now["out"].day)):
                 now["out"] = spot
             if stop.get("refuel"):
-                fill(self.name(stop["place"]), range_km, (stop, spot))
+                full = range_km
+                if charge and 0 < index < len(day["stops"]) - 1:  # not where it stands overnight
+                    full = max(range_km * charge / 100,
+                               0 if now["lost"] else now["left"] - now["km"])
+                    if not stop.get("dwell_min") and not self.is_done(day_no):
+                        untimed.append(self.name(stop["place"]))
+                fill(self.name(stop["place"]), full, (stop, spot))
         for item in stretches:
             if item["out"]:
                 self.add(FAIL, "fuel", item["out"],
-                         f"{item['km']:.0f} km without refuelling after {item['start']}, usable "
-                         f"range is {item['usable']:.0f} km: refuel before here",
+                         f"{item['km']:.0f} km without {refuelling} after {item['start']}, usable "
+                         f"range is {item['usable']:.0f} km: {refuel} before here",
                          amount=item["km"] - item["usable"])
         unsure = []
         for before, after in zip(stretches, stretches[1:]):
@@ -936,6 +960,9 @@ class Checker:
                      f"range if the pump is shut: {names}; record them in `hours` on that stop, or "
                      "on a visit or meal add a fuel stop. If you arrive after the pump closes, put "
                      "`refuel` and `hours` on the next day's first stop", amount=len(unsure))
+        if untimed:
+            self.add(UNKNOWN, "fuel", TRIP, "charging time not recorded: "
+                     + ", ".join(dict.fromkeys(untimed)), "charging", len(untimed))
 
     def check_breaks(self):
         """One warning for each run of driving that is too long without a break."""
@@ -955,6 +982,33 @@ class Checker:
             if run["out"]:
                 self.add(WARN, "breaks", run["out"], f"{fmt_min(run['min'])} of driving without a "
                          f"{dwell} min break", amount=run["min"] - limit)
+
+    def check_long_days(self):
+        """One warning about long days of driving, and one about those without a lunch stop."""
+        limit, hungry = self.rules["long_day_drive_min"], []
+        long = [day for day in self.days[self.days_done:] if day["drive_min"] > limit]
+        for day in self.days[self.days_done:]:
+            day_date, stops = self.dates[day["day"] - 1], self.plan["days"][day["day"] - 1]["stops"]
+            if not day["timed"] or day["drive_min"] < LUNCH_DRIVE_MIN or any(
+                    (stop.get("kind") == "meal" or stop.get("meal")) and row["leave"] >= "11:00"
+                    and row["arrive"] <= "16:00" for stop, row in zip(stops, day["stops"])):
+                continue
+            first, last = day["stops"][0], day["stops"][-1]
+            noon, two = (at(day_date, text, self.tz[row["place"]], "lunch")
+                         for text, row in (("12:00", first), ("14:00", last)))
+            if (datetime.fromisoformat(first["leave_utc"]) < noon
+                    and datetime.fromisoformat(last["arrive_utc"]) > two):
+                hungry.append(f"D{day['day']}")
+        if long and not any(item["type"] == "max_daily_drive_min"
+                            for item in self.plan.get("hard_constraints") or []):
+            self.add(WARN, "long_day", TRIP, ", ".join(
+                f"D{day['day']} {fmt_min(day['drive_min'])}" for day in long)
+                + f" of driving, more than {fmt_min(limit)}"
+                + ("; one person drives it all" if one_driver(self.plan) else ""),
+                amount=sum(day["drive_min"] - limit for day in long))
+        if hungry:
+            self.add(WARN, "meal", TRIP, "5 h or more of driving and no lunch stop on "
+                     + ", ".join(hungry), amount=len(hungry))
 
     def check_stays(self):
         days = self.plan["days"]
@@ -1496,8 +1550,8 @@ class Checker:
 
     def check_backups(self):
         """A backup plan is checked like this one, and must still be in time."""
-        def about(f):
-            return f["check"], str(f["item"] or f["place"] or f["message"])
+        def about(f):  # for fuel, the item doesn't say which pumps or chargers
+            return f["check"], str(f["check"] != "fuel" and f["item"] or f["place"] or f["message"])
         for index, name, item in backups_of(self.plan) if self.path else []:
             file, due = item.get("plan_file"), iso_date(item.get("decide_by"))
             spot, verdict = Spot(name, None, None), None
@@ -1551,7 +1605,8 @@ class Checker:
         return {"verdict": verdict, "counts": counts, "metrics": metrics,
                 "rules_changed": [
                     {"rule": rule, "default": default, "value": self.rules[rule]}
-                    for rule, default in DEFAULT_RULES.items() if self.rules[rule] != default],
+                    for rule, default in rules_of({**self.plan, "rules": None}).items()
+                    if self.rules[rule] != default],
                 "days_done": self.days_done, "backups": self.backups,
                 "days": self.days, "constraints": self.constraints,
                 "findings": self.findings}
@@ -1576,8 +1631,10 @@ def by_subject(result, level):
     for f in result["findings"]:
         if f["level"] == level:
             # A new fuel stop can split one long stretch in two, so compare the km over in total.
+            # An unbooked night is as open in another town, so its warning counts by the night.
+            night = f["check"] == "booking" and level == WARN
             subject = "all" if f["check"] == "fuel" and level == FAIL else str(
-                f["item"] or f["place"])
+                f["item"] or f["where" if night else "place"])
             found.setdefault((f["check"], subject), []).append(f)
     return found
 
@@ -1687,10 +1744,10 @@ def lost_ground(old_plan, new_plan):
     for rule in DEFAULT_RULES:
         if looser(rule, old_rules[rule], new_rules[rule]):
             yield rule, f"loosens rule {rule} {old_rules[rule]} -> {new_rules[rule]}"
-    old_range, new_range = ((plan.get("vehicle") or {}).get("range_km")
-                            for plan in (old_plan, new_plan))
-    if old_range and (not new_range or new_range > old_range):
-        yield "range_km", f"changes the vehicle's range_km {old_range} -> {new_range}"
+    for key in ("range_km", "charge_to_pct"):
+        was, now = ((plan.get("vehicle") or {}).get(key) for plan in (old_plan, new_plan))
+        if was and (not now or now > was):
+            yield key, f"changes the vehicle's {key} {was} -> {now}"
     old_legs, new_legs = (places_where(plan, lambda stop: (stop.get("leg") or {}).get("night_ok"))
                           for plan in (old_plan, new_plan))
     for pid in new_legs - old_legs:
@@ -1742,6 +1799,8 @@ def unwatched(old_plan, new_plan):
         rows = [(budget, str(item_id(item)), [("constraint", item.get("cost") is not None)])
                 for budget in budgets for item in plan.get("bookings") or []
                 if item.get("status") != "cancelled"]
+        rows.append((None, None, [("long_day", "max_daily_drive_min" not in [
+            c["type"] for c in plan.get("hard_constraints") or []])]))
         for day in plan["days"]:
             stay = day.get("stay") or {}
             town, secured = stay.get("place"), stay.get("status") in ("booked", "walk_up")
@@ -1865,7 +1924,8 @@ def compare_findings(old, new, allow_new_unknowns):
                     reasons.append(text)
             if fresh or not known or not found:
                 continue
-            step = 0 if key in counted or subject == "None" else GATE_STEP
+            step = 0 if key in counted or level == UNKNOWN or (
+                subject == "None" and check != "long_day") else GATE_STEP
             change, shown = growth(known, found, step, len(was["days"]) == len(now["days"]))
             by = "" if math.isinf(change) else f" by {abs(change):.0f}"
             text = f"{level} {check} at {shown['where']}{by}"
