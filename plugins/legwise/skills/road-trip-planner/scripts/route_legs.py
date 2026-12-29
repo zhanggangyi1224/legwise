@@ -241,7 +241,9 @@ def measured(leg, start, end):
 
 def locate(pid, place):
     """Look up a place's coordinates. Returns (outcome, detail)."""
-    query = place.get("query") or place.get("name") or pid
+    query = place.get("query") or place.get("name")
+    if not query:
+        return "NOT FOUND", "give the place a `name` or a `query`"
     found = geocode(query)
     if not found:
         return "NOT FOUND", ('set `query` to "<sight>, <county or nearest town>, <state or '

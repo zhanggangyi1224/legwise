@@ -12,7 +12,8 @@ in after every pass of its `after` place, in the order listed (if the route does
 there, `after` can name an earlier candidate). A town can host as many nights in a row as
 it has entries. Stops stay in order and are assigned to whichever day passes them. A town
 nobody sleeps in leaves the route, unless the trip needs it for a visit, a booking, a `be_by`,
-`"fixed": true`, a requirement or the day's only fuel: then it stays as a stop on the way.
+`"fixed": true`, a requirement or the day's only fuel: then it stays as a stop on the way. A
+visit counts only as a stop of its own, not as the `start` of a day.
 
 Limits come from the plan's `max_daily_km` and `max_daily_drive_min` constraints, or
 `--max-km` / `--max-drive-min`. Kept fixed: booked stays, booked or pending `bookings` that
@@ -113,12 +114,13 @@ def build_line(plan):
             raise vt.PlanError(f"D{n + 1} doesn't end where its stay is: fix that first")
         if n == 0:
             add(first["place"])
-        line[-1]["start"] = first
+        landed = last_day and n and len(stops) == 1  # already where the trip ends
+        line[-1]["start"] = None if landed else first
         for prev, stop in zip(stops, stops[1:]):
             tied = stop.get("kind") == "airport" or stop.get("fixed")
             add(stop["place"], stop, prev["place"], n if tied else None)
-        if len(stops) == 1:  # a day without driving: only the night, or the end of the trip
-            add(first["place"])
+        if len(stops) == 1:  # a day without driving: only the night, or the flight home
+            add(first["place"], first if landed else None)
         if not last_day:
             stop = line[-1]["stop"] or {}
             keep = (bool(stop.get("be_by") or stop.get("fixed"))
@@ -150,8 +152,10 @@ def add_candidates(plan, line):
         if pid in now and names_no_hotel(plan, cand):  # the plan knows its own hotel there better
             cand = {**cand, **lodging(now[pid]["stay"])}
         same = now.get(pid, {"stop": None, "prev": None, "start": None, "stay": cand})
-        if other_hotel(plan, same["stay"], cand):
-            same = {**same, "stay": cand}
+        if other_hotel(plan, same["stay"], cand):  # what the stop says is about the old one
+            same = {**same, "stay": cand, "stop": {
+                key: value for key, value in (same["stop"] or {}).items()
+                if key not in ("note", "short")} or None}
         for i in reversed(passes):
             anchor = line[i]
             town = {"role": "town", "candidate": cand, "stay": same["stay"]}
@@ -441,7 +445,7 @@ def route_stop(line, a, b, sleep):
         if (item["candidate"] or {}).get("refuel"):
             stop["refuel"] = True
     elif item["role"] == "end":
-        stop.setdefault("kind", "pass")
+        stop["kind"] = "pass" if kind in (None, "start") else kind
     elif item["night"] is not None and kind in (None, "overnight", "start"):
         stop["kind"] = "pass"
         for key in () if stop.get("be_by") else ("note", "short"):  # written for a night there
@@ -485,6 +489,8 @@ def build_plan(plan, line, nights):
                 released.append(f"{old.get('name')} on {day['date']}")
             day["stay"] = {"name": place_name(plan, town["place"]), **lodging(town["stay"]),
                            "place": town["place"], "status": "unbooked"}
+            if f"D{n + 1}" not in rewrite:  # the same town, but the texts name the old hotel
+                rewrite.append(f"D{n + 1}")
     new["overnight_candidates"] = left_over(new, line, nights, used)
     route, slept = ({line[i]["place"] for i in items} for items in (used, nights))
 

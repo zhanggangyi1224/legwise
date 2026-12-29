@@ -259,6 +259,12 @@ class RouteLegs(unittest.TestCase):
         self.assertIn('"<sight>, <county or nearest town>, <state or country>", not the park\'s '
                       "name", out)
 
+    def test_id_of_a_place_is_never_sent(self):
+        p = plan([("alex_example_house", None)], alex_example_house={})
+        code, out, saved = self.run_main(p)
+        self.assertEqual((code, saved, self.network.urls), (1, p, []))
+        self.assertIn("NOT FOUND  alex_example_house: give the place a `name` or a `query`\n", out)
+
     def test_corrected_query_is_looked_up_again(self):
         def corrected():
             _, _, p = self.run_main(plan([("a", None), ("b", None), ("c", None)],

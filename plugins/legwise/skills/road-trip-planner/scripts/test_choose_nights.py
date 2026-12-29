@@ -401,6 +401,28 @@ class Line(unittest.TestCase):
             [("s", "start"), ("t1", "overnight")], [("t1", "start")],
             [("t1", "start"), ("e", "airport")]]), "t1", "t1")
 
+    def test_flight_on_a_last_day_of_one_stop_is_kept(self):
+        p = trip([[("s", "start"), ("v1", "visit"), ("e", "overnight")], [("e", "airport")]],
+                 overnight_candidates=[{"place": "b1", "after": "v1", "brand": "IHG"}])
+        flight = p["days"][1]["stops"][0]
+        flight.update(be_by="16:00", note="Flight at 18:00")
+        self.assert_current_fits(p, "e")
+        new, _ = with_nights(p, "b1")
+        self.assertEqual(new["days"][1]["stops"], [{"place": "b1", "kind": "start"}, flight])
+        spare = choose(dict(p, overnight_candidates=[{"place": "e", "after": "e"}]), (5000, None))
+        for nights in spare.arrangements(0):  # the same town, also by its other entry
+            stops = cn.build_plan(spare.plan, spare.line, nights)[0]["days"][1]["stops"]
+            self.assertEqual([stop["kind"] for stop in stops].count("airport"), 1)
+        flight["be_by"] = "09:00"  # too early to sleep that far away
+        p["hard_constraints"] = []
+        found = choose(p, (5000, None))
+        first = next(option for option in found.options if towns(found, option) == ["b1"])
+        self.assertEqual([f["check"] for f in found.failures(first.nights)], ["be_by"])
+        flight.update(kind="start", be_by=None)  # no flight: the trip ends there
+        self.assertEqual(with_nights(p, "b1")[0]["days"][1]["stops"][1]["kind"], "pass")
+        p["days"], p["overnight_candidates"] = p["days"][1:], []  # one day with one stop
+        self.assert_current_fits(p)
+
     def test_rest_day_is_not_lost_to_a_spare_town(self):
         p = trip([[("s", "start"), ("t1", "overnight")], [("t1", "start"), ("t1", "overnight")],
                   [("t1", "start"), ("e", "airport")]],
@@ -557,6 +579,23 @@ class Written(Files):
         self.assertEqual(new["days"][0]["stops"], p["days"][0]["stops"])  # the drive is the same
         p["days"][0]["stay"]["status"] = "booked"
         self.assertEqual(choose(p).options[0].brand_nights, 1)
+        for night in p["days"][:2]:  # what was written about the hotel is about another one now
+            night["intro"] = "Motel is quiet"
+            night["stops"][-1]["note"] = "Motel: reception closes at 20:00"
+        new, notes = written(choose(p))
+        self.assertEqual(new["days"][0], p["days"][0])
+        self.assertNotIn("note", new["days"][1]["stops"][-1])
+        self.assertIn("write title, intro and tips again, and check the departure time, for: D2",
+                      notes)
+        p["overnight_candidates"].append({"place": "b1", "after": "v1", "brand": "IHG"})
+        p["days"][0]["stay"]["status"] = "unbooked"
+        found, slept = choose(p, (5000, None)), set()
+        for nights in found.arrangements(0):  # also when a day starts somewhere else now
+            for day in cn.build_plan(p, found.line, nights)[0]["days"][:2]:
+                name = day["stay"]["name"]
+                self.assertEqual("note" in day["stops"][-1], name.startswith("Motel"), name)
+                slept.add(name)
+        self.assertEqual(slept, {"Motel 1", "Motel 2", "Crown", "Regal", "Brand 1"})
 
     def test_no_researched_hotel_is_lost(self):
         p = plan()
