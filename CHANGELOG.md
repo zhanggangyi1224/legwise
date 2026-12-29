@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.4.0 (2026-12-30)
+## 1.4.0 (2026-12-29)
+
+This release includes 1.2.0 and 1.3.0, which weren't published on their own.
 
 Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.0 format still load. They may gain two warnings, `long_day` and `meal`, and findings that were missed before: see Changed and Fixed. Translated reports need the new labels `mi`, `charge`, `credit`, `also_warn`, `also_warn_1`, `checks.long_day` and `checks.meal`: run `render_report.py --print-labels` again.
 
@@ -45,7 +47,7 @@ Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.
 - In a translated checker sentence, a day or a driving time that touches a Chinese or Japanese character is written out like any other.
 - A plan with a list under `rules` is told which field is wrong.
 
-## 1.3.0 (2026-12-30)
+## 1.3.0 (2026-12-29)
 
 Fewer questions, more about the road itself, and use during the trip. Plans in the 1.2.0 format still load, unless a field that is now checked holds another kind of value (see Changed). Before the trip they keep their findings, but may gain some: a budget is unknown until every booked item has a `cost` (0 if it is in `extra_costs`), a `decide_by` date that has passed gives a warning, and coordinates far from the time zone are unknown. Ferries: see Changed. Run `route_legs.py --force` once to get the roads and ferries of legs routed before. Translated reports need the new labels: run `render_report.py --print-labels` again.
 

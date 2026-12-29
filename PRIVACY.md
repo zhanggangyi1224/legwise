@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 30 December 2026
+Last updated: 29 December 2026
 
 Legwise is an open-source plugin that packages the `road-trip-planner` skill. It has no server, no account and no analytics. This policy covers what its files do. It does not cover Claude or the app you use it in, which have their own policies.
 
