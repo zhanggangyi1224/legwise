@@ -2,7 +2,7 @@
 
 2026-12-23 → 2026-12-28 · 6 days · 3 travellers · Total 1124 km · longest day 3 h 48
 
-Checked 2026-11-09: Everything checked fits. 6 details still need confirming.
+Checked 2026-11-09: Everything checked fits. 8 details still need confirming. 9 more things are worth knowing.
 
 - **Day 1 · Wed 23 Dec** Land, pick up car, Geelong · 78 km · Driving 1 h 07 · Sunset 20:45 · Holiday Inn & Suites Geelong (IHG)
 - **Day 2 · Thu 24 Dec** Great Ocean Road: Torquay to Port Campbell · 213 km · Driving 3 h 48 · Sunset 20:53 · Port Campbell Motor Inn
@@ -48,18 +48,18 @@ depart 08:45 · 195 km · Driving 2 h 59 · Sunset 20:58 · Overnight Victoria L
 - **11:49–12:04** Bay of Islands lookout · Drive here 11 km 10 min · Lookout.
 - **13:07–14:37** Tower Hill Wildlife Reserve · Drive here 62 km 58 min · Emus, koalas, kangaroos in a crater. Visitor centre closed. BBQ picnic lunch: bring water.
 - **15:02–15:47** Port Fairy · Drive here 17 km 22 min · Stroll by the harbour.
-- **16:51** Portland · Drive here 72 km 59 min · Overnight. Self-cater Christmas dinner, or book a restaurant now.
+- **16:51** Portland · Drive here 72 km 59 min
 
 ### Day 4 · Sat 26 Dec · Boxing Day: into South Australia
 
 depart 09:00 · 291 km · Driving 3 h 47 · Sunset 20:31 · Overnight Kingston Ocean View Motel · check-in until 18:00
 
-- **09:00 depart** Portland · Eat or bin fresh fruit, tomatoes and capsicum first: SA bans them at the border.
+- **09:00 depart** Portland · No fresh fruit, tomatoes or capsicum may cross the SA border.
 - **10:00–10:30** Blue Lake, Mount Gambier · Drive here 105 km 1 h 22 · clocks go back 30 min · Bright blue crater lake.
 - **10:40–11:20** Umpherston Sinkhole, Mount Gambier · Drive here 6 km 9 min · Sinkhole garden, free.
 - **11:22–11:32** Shell OTR Mount Gambier East · Drive here 1 km 2 min · refuel here · Open 24 hours.
 - **13:21–14:36** Robe · Drive here 135 km 1 h 39 · Lunch and the beach.
-- **15:14** Kingston SE (Big Lobster) · Drive here 44 km 35 min · refuel here · Overnight. See the Big Lobster. Ampol is at 3 Adelaide Rd.
+- **15:14** Kingston SE (Big Lobster) · Drive here 44 km 35 min · refuel here · See the Big Lobster. Ampol is at 3 Adelaide Rd.
 
 ### Day 5 · Sun 27 Dec · Coorong to Adelaide
 
@@ -86,7 +86,7 @@ depart 09:05 · 51 km · Driving 1 h 10 · Sunset 20:31
 - **2026-11-16** Victoria Lodge Motor Inn & Apartments, Portland · Date 2026-12-25 · not booked · sleeps 4 · https://victorialodge.com.au/web/room.php?room_id=9224
 - **2026-11-16** Kingston Ocean View Motel · Date 2026-12-26 · not booked · sleeps 4 · https://www.expedia.com.au/Kingston-SE-Hotels-Kingston-Ocean-View-Motel.h127193868.Hotel-Information
 - **2026-11-16** Crowne Plaza Adelaide (IHG) · Date 2026-12-27 · not booked · https://www.ihg.com/crowneplaza/hotels/us/en/adelaide/adlad/hoteldetail
-- **2026-11-30** Twelve Apostles free timed entry · Date 2026-12-25 09:00 · not booked · arrive within 1 hour of the slot; without a booking you get in only if the car park has room · https://www.twelveapostles.org.au/
+- **2026-11-30** Twelve Apostles free timed entry · Date 2026-12-25 09:00 · not booked · arrive within 1 hour of the slot; without a booking, only if the car park has room · https://www.twelveapostles.org.au/
 - **2026-12-14** Cleland entry · Date 2026-12-28 · not booked · no Koala Close-up if 32 °C or more is forecast · https://www.clelandwildlifepark.sa.gov.au/plan-your-visit/fees
 
 ## Open items
@@ -105,17 +105,19 @@ depart 09:05 · 51 km · Driving 1 h 10 · Sunset 20:31
 
 #### To confirm
 
-- Rental: ask whether both drivers qualify (age, years licensed).
-- IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has a Crowne Plaza.
-- Hotel prices not checked yet: filter ≤A$350, 1 room for 3, free cancellation.
+- Rental: do both drivers qualify (age, years licensed), and is the Adelaide desk open on 28 Dec (public holiday)?
+- IHG hotels found only in Geelong and Adelaide, so 3 nights are non-brand.
+- Hotel prices unchecked: filter ≤A$350, 1 room for 3, free cancellation.
 - Apollo Bay: ask the IGA about its hours on 24 Dec, or buy the food in Lorne.
 - Victoria Lodge: ask who is at the desk on Christmas Day.
 - Christmas dinner in Portland: book now, or self-cater.
+- Robe on 26 Dec (public holiday): check which cafés open, or bring a picnic.
+- Portland-Nelson Road on 26 Dec: look for works on VicTraffic the week before.
 
 #### Worth knowing
 
 - Checked with changed limits: sunset buffer min 30 → 60
-- Hotel check-in time (2) · Booking status (5) · Facts to check (3) · Book-by date (2)
+- Hotel check-in time (2) · Booking status (5) · Facts to check (5) · Book-by date (2)
 
 ## Before you go
 
@@ -124,18 +126,17 @@ depart 09:05 · 51 km · Driving 1 h 10 · Sunset 20:31
 - Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; no unsealed roads.
 - Book the free Twelve Apostles slot.
 - On 24 Dec, buy Christmas food in Lorne or Apollo Bay and fill the tank.
-- Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.
+- No fresh fruit, tomatoes or capsicum into SA on 26 Dec: eat or bin them.
 - Check VicTraffic (Traffic SA from 26 Dec) and the fire danger rating each evening.
-- SA clocks are 30 min behind Victoria.
 - Download offline maps. Emergency: 000.
 
 #### Packing
 
 - Sun hats, sunscreen, water bottles
-- Warm layer: coast wind is cold even in summer
+- Warm layer: the coast is windy
 - Shoes with grip for steps and boardwalks
-- Picnic gear and a cooler bag for Christmas Day
+- Picnic gear and a cooler bag
 - Car charger and phone mount
-- Motion-sickness tablets: the road is very winding
+- Motion-sickness tablets: winding road
 
 Distances and drive times: © OpenStreetMap contributors, routed with OSRM.

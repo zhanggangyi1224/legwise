@@ -16,7 +16,7 @@ Listed in the [Build with Claude](https://www.buildwithclaude.com) plugin market
 - **Asks before planning.** A new trip starts with at most 5 rounds of multiple-choice questions (2 for a trip of up to three days): route, travellers, drivers, licences, vehicle, hotels, budget, daily distance, pace, driving after dark, interests, things to avoid and existing bookings. It skips what you have already said, and says what it assumes.
 - **Answers quick questions.** "Is this driving day realistic?" gets a short answer from the same road data and checker, without those rounds.
 - **Uses real distances.** Distances, drive times, roads and ferries come from OpenStreetMap (Nominatim and OSRM). It shows which place each name matched, and map points far from any road.
-- **Checks the plan with a script** (`verify_trip.py`). Every check returns PASS, FAIL or UNKNOWN: a missing distance, opening time or hotel source shows as unknown, not as a pass. It takes recorded opening hours as given, and warns if they weren't looked up for the day of the visit. It covers:
+- **Checks the plan with a script** (`verify_trip.py`). Every check returns PASS, WARN, FAIL or UNKNOWN: a missing distance, opening time or hotel source shows as unknown, not as a pass. A warning doesn't fail the plan. It takes recorded opening hours as given, and warns if they weren't looked up for the day of the visit. It covers:
   - arrival before sunset, which it computes itself
   - fuel range between refuel stops, or battery range and charging time for an electric car
   - opening hours, closing days, last entry and arrive-by times
@@ -56,13 +56,20 @@ Or from the [Build with Claude](https://github.com/davepoon/buildwithclaude) mar
 
 That marketplace is pinned to a release, so it can be a version behind this repository.
 
+To update, run this in a terminal and restart Claude Code (use `buildwithclaude` instead if you installed it from there):
+
+```bash
+claude plugin marketplace update legwise
+claude plugin update legwise@legwise
+```
+
 **Option 2: the [skills CLI](https://github.com/vercel-labs/skills)**, for Claude Code or other agents (Codex, Cursor and more):
 
 ```bash
 npx skills add zhanggangyi1224/legwise -a claude-code -g
 ```
 
-It needs Node.js 22.20 or later. `-g` installs the skill for every folder. Leave out `-g` or `-a claude-code` to be asked.
+It needs Node.js 22.20 or later. `-g` installs the skill for every folder. Leave out `-g` or `-a claude-code` to be asked. To update: `npx skills update road-trip-planner -g`.
 
 **Option 3: copy the skill folder.**
 
@@ -72,7 +79,9 @@ mkdir -p ~/.claude/skills
 cp -r legwise/plugins/legwise/skills/road-trip-planner ~/.claude/skills/
 ```
 
-**On claude.ai:** download `road-trip-planner-skill-v1.4.0.zip` from [Releases](https://github.com/zhanggangyi1224/legwise/releases/latest), turn on code execution and file creation, and upload the zip as a custom skill ([steps](https://support.claude.com/en/articles/12512180)). Routing needs network access: see [Limits](#limits).
+To update: `git -C legwise pull`, then run the same `cp` again. The version you have is at the top of the skill's `SKILL.md`.
+
+**On claude.ai:** download `road-trip-planner-skill-v1.4.0.zip` from [Releases](https://github.com/zhanggangyi1224/legwise/releases/latest), turn on code execution and file creation, and upload the zip as a custom skill ([steps](https://support.claude.com/en/articles/12512180)). To update, replace it with the new zip. Routing needs network access: see [Limits](#limits).
 
 The scripts need only Python 3.9+ and the standard library, plus `tzdata` on Windows (`pip install tzdata`). PDF output also needs `reportlab` (`pip install reportlab`, or `pip install "reportlab<5.1"` on Python 3.9). If pip says that Python is "externally managed", as Homebrew's is, use a virtual environment and its Python.
 

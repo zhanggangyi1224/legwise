@@ -1,6 +1,8 @@
 ---
 name: road-trip-planner
 description: Plan, check or repair a multi-day road trip using recorded constraints and a deterministic checker for drive times, sunset cutoffs, fuel range, opening hours, time zones, lodging and bookings. A new trip starts with a short multiple-choice intake (route, drivers, vehicle, hotel brands, budget, pace, interests); a quick question or an existing itinerary is checked straight away. The plan is kept up to date as bookings are pasted in. Use this whenever the user wants to plan a road trip or self-drive holiday, sanity-check or fix an existing driving itinerary (including a PDF or spreadsheet), ask whether a driving day is realistic, compare route options, adjust a trip already planned, or re-plan one already under way, even if they don't say "road trip" (self-drive, driving from X to Y over N days, campervan or rental car routes). Not for trips with no driving, or for single-journey directions.
+metadata:
+  version: "1.4.0"
 ---
 
 # Road Trip Planner
@@ -14,11 +16,11 @@ Only a new plan needs the full workflow.
 **A quick check** ("is this day realistic?", "check my itinerary"). No intake.
 
 - Write a small plan file from what they gave you. Step 1 says what you may assume. For one day, read only the example in `references/plan-format.md`; for a whole itinerary, also Fields and Patterns.
-- Always run `route_legs.py` and `verify_trip.py` before you answer, however obvious the answer seems.
+- Always run `route_legs.py` and `verify_trip.py` before you answer, however obvious it seems.
 - Look up closures and the season on the main roads for those dates (snow, tyre or chain rules, holiday traffic), and whether every ferry, tour and headline sight in the plan still runs then.
 - Run a fix through the checker before you offer it. The assumed daily limit is yours, not theirs: if it is all that fails, call it a long day and give the hours.
 - Answer in chat, in about 150 words for one day (200 if the season matters) or 300 for an itinerary: whether it works, the figures behind that, what you assumed, and the top problems, each with a fix. Offer a document, don't make one.
-- Then ask at most 3 questions, only ones whose answer could change the result.
+- Then ask at most 3 questions, only ones that could change the result.
 
 **A trip already under way** (a closed road, a delay, a missed booking). No intake. If something can't wait (a room where everyone is stuck, a desk that closes, fuel), say it before running the scripts.
 
@@ -106,7 +108,7 @@ A copy for anyone outside the trip gets `--hide-refs`, which leaves out the book
 
 In chat, give the verdict in plain words. For a new plan, add at most one line per day (where they sleep and the main stop) and the assumptions it depends on. Then the problems found with the fix or the choice to make, what to book next (by `book_by` date, with official links), the unknowns that matter and how to settle them, and the file's path. Leave the times to the file, unless they ask or there is none. The reader is a traveller: say what is wrong and what to do, without finding counts, check names or words like "UNKNOWN" and "baseline". Where the traveller's figures differ from the router's, show both, and look at the `via` roads before calling theirs wrong.
 
-When it matters, say what the checker can't know: live closures, fires and floods, whether the recorded hours are right, how tired the driver is. For remote routes, tell them to check the official road service shortly before leaving.
+When it matters, say what the checker can't know: live closures, fires and floods, whether the recorded hours are right, how tired the driver is. For remote routes, tell them to check the official road service before leaving.
 
 ## Rules that always hold
 

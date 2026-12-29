@@ -1,6 +1,6 @@
 # Researching the trip
 
-How to do the steps in SKILL.md, step 2. Record every finding in the plan's `facts` with its source and the date you checked it. The checker can't tell that a fact is missing, so what isn't written down is invisible.
+How to do the steps in SKILL.md, step 2. Record every finding in the plan's `facts` with its source and the date you checked it. Put one claim in each fact, and as `source` the page that states it: if sources conflict, or no page says it, leave it `unverified`. The checker can't tell that a fact is missing, so what isn't written down is invisible.
 
 ## Distances and times
 
@@ -32,6 +32,7 @@ Get the real range for the vehicle class. If the traveller doesn't know it, assu
 
 - Look up the hours for the exact day of the visit (weekday, public holiday, season). Record that date in `hours_for`, and weekly closing days in `closed_on`.
 - For every headline sight, also search "<sight> booking required <year>": timed entry, booked parking and new fees appear without notice. Prices can differ for residents and non-residents.
+- For a tour or activity, compare its operating days and its minimum age, height or fitness with the travellers.
 - Don't schedule a sight whose hours you couldn't confirm before 09:00 or after 17:00: summit roads, gardens and visitor centres often open at 10:00.
 
 ## These exact dates
@@ -68,7 +69,7 @@ For every key road, check its official closure page or bulletins for current pro
 
 For every trip, whether or not the traveller wants a brand:
 
-1. For each night that isn't booked, list two or three towns where the day could end, in `overnight_candidates`, in travel order, with a hotel and its price, all taxes and fees included, in `cost` where you have one. Run `route_legs.py` to find the coordinates of new places.
+1. For each night that isn't booked, list two or three towns where the day could end, in `overnight_candidates`, in travel order, with a hotel and its price, all taxes and fees included, in `cost` where you have one. A hotel in the town where the day ends now goes in that day's `stay`, as `unbooked`. Run `route_legs.py` to find the coordinates of new places.
 2. If they want a brand, look up all its hotels within about 30 km of any reasonable route on the chain's own site: in the start and end cities and in every town between. Add each one, with `brand`. Record a town without one as a fact with its source. Never rule out a brand hotel by guessing.
 3. Run `choose_nights.py trip.json`. It needs a daily km or driving limit, keeps booked nights and the order of the sights, and ranks what fits, by brand nights first. With `"brand_rule": "price_first"` in `preferences`, the lowest total cost comes first. Set that also for a traveller with a price limit and no brand wish, once the candidates have prices. Each option shows its total cost, or for how many nights the cost is unknown.
 4. It names the towns without a brand candidate: look each one up before you accept the result. It also lists **near misses**, with more brand nights but up to 10% over a limit: offer the best one to the traveller as a choice, and don't pick it for them.

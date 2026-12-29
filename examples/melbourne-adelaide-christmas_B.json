@@ -71,8 +71,10 @@
     {
       "id": "c3",
       "nl": "Off the road at least 1 hour before sunset, no driving before sunrise (kangaroos)",
-      "type": "manual",
-      "confirmed": "Enforced by rules.sunset_buffer_min = 60 and no_drive_before_sunrise in the checker"
+      "type": "no_drive_after_dark",
+      "params": {
+        "buffer_min": 60
+      }
     },
     {
       "id": "c6",

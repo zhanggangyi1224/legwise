@@ -326,8 +326,10 @@
     {
       "id": "c3",
       "nl": "Off the road at least 1 hour before sunset, no driving before sunrise (kangaroos)",
-      "type": "manual",
-      "confirmed": "Enforced by rules.sunset_buffer_min = 60 and no_drive_before_sunrise in the checker"
+      "type": "no_drive_after_dark",
+      "params": {
+        "buffer_min": 60
+      }
     },
     {
       "id": "c4",
@@ -355,9 +357,14 @@
     },
     {
       "id": "c7",
-      "nl": "Car returned at Adelaide Airport by 16:00 on 28 Dec; sightseeing only until 15:00",
-      "type": "manual",
-      "confirmed": "Enforced by the checker: the Glenelg stop has hours until 15:00 and the airport stop has be_by 16:00"
+      "nl": "Car returned at Adelaide Airport by 16:00 on 28 Dec",
+      "type": "arrive_between",
+      "params": {
+        "place": "adla",
+        "from": "09:00",
+        "to": "16:00",
+        "date": "2026-12-28"
+      }
     },
     {
       "id": "c8",
@@ -571,9 +578,24 @@
     {
       "id": "f12c",
       "topic": "roads",
-      "claim": "Roads checked for 23-28 Dec 2026: works on the Great Ocean Road at Fairhaven (f12) and by the Twelve Apostles (f12b); works on the Princes Highway in SA at Millicent, Tantanoola and Poltalloch, listed until 16 Dec; nothing found for the Portland-Nelson Road or the Southern Ports Highway. Agricultural Bureau Drive, a minor road near Millicent, is sealed (OpenStreetMap)",
+      "claim": "Traffic SA lists works on the Princes Highway at Millicent, Tantanoola and Poltalloch until 16 Dec 2026, and none on the Southern Ports Highway",
       "status": "verified",
       "source": "https://traffic.sa.gov.au/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f12d",
+      "topic": "roads",
+      "claim": "No works on the Portland-Nelson Road (C192, Victoria) on 26 Dec 2026: look at VicTraffic in the week before",
+      "status": "unverified",
+      "source": "https://traffic.transport.vic.gov.au/",
+      "checked": "2026-11-09"
+    },
+    {
+      "id": "f12e",
+      "claim": "Agricultural Bureau Drive, a minor road near Millicent, is asphalt in OpenStreetMap",
+      "status": "verified",
+      "source": "https://www.openstreetmap.org/way/75607035 · https://www.openstreetmap.org/way/75607042",
       "checked": "2026-11-09"
     },
     {
@@ -635,6 +657,11 @@
     {
       "id": "f19",
       "claim": "The rental firm accepts both drivers (age, years licensed)",
+      "status": "unverified"
+    },
+    {
+      "id": "f20",
+      "claim": "The rental desk at Adelaide Airport is open on Mon 28 Dec 2026, a public holiday, when the car comes back",
       "status": "unverified"
     }
   ],
@@ -751,6 +778,8 @@
           "dwell_min": 75,
           "hours": "always",
           "booking": "none",
+          "short": "Lunch and the beach.",
+          "meal": true,
           "leg": {
             "source": "OSRM demo server (OSM data), 2026-12-29",
             "from": "arch",
@@ -761,8 +790,7 @@
               "B100 (13 km)"
             ],
             "ferry_min": 0
-          },
-          "short": "Lunch and the beach."
+          }
         },
         {
           "place": "ken",
@@ -967,6 +995,7 @@
           "hours": "always",
           "booking": "none",
           "short": "Emus, koalas, kangaroos in a crater. Visitor centre closed. BBQ picnic lunch: bring water.",
+          "meal": true,
           "leg": {
             "km": 62.5,
             "drive_min": 58,
@@ -1012,8 +1041,7 @@
               "A1 (65 km)"
             ],
             "ferry_min": 0
-          },
-          "short": "Overnight. Self-cater Christmas dinner, or book a restaurant now."
+          }
         }
       ],
       "stay": {
@@ -1037,7 +1065,7 @@
         {
           "place": "por",
           "kind": "start",
-          "short": "Eat or bin fresh fruit, tomatoes and capsicum first: SA bans them at the border."
+          "short": "No fresh fruit, tomatoes or capsicum may cross the SA border."
         },
         {
           "place": "blu",
@@ -1109,6 +1137,7 @@
           "hours": "always",
           "booking": "none",
           "short": "Lunch and the beach.",
+          "meal": true,
           "leg": {
             "from": "otr",
             "source": "OSRM demo server (OSM data), 2026-12-29",
@@ -1138,7 +1167,7 @@
             ],
             "ferry_min": 0
           },
-          "short": "Overnight. See the Big Lobster. Ampol is at 3 Adelaide Rd.",
+          "short": "See the Big Lobster. Ampol is at 3 Adelaide Rd.",
           "hours": [
             "05:30",
             "21:00"
@@ -1262,6 +1291,8 @@
           ],
           "booking": "none",
           "short": "Beach, playground, lunch. Leave by 15:00.",
+          "hours_for": "2026-12-28",
+          "meal": true,
           "leg": {
             "source": "OSRM demo server (OSM data), 2026-12-29",
             "from": "cle",
@@ -1273,8 +1304,7 @@
               "A3 (9 km)"
             ],
             "ferry_min": 0
-          },
-          "hours_for": "2026-12-28"
+          }
         },
         {
           "place": "adla",
@@ -1387,7 +1417,7 @@
       "status": "unbooked",
       "book_by": "2026-11-30",
       "source": "https://www.twelveapostles.org.au/",
-      "cancel": "arrive within 1 hour of the slot; without a booking you get in only if the car park has room"
+      "cancel": "arrive within 1 hour of the slot; without a booking, only if the car park has room"
     },
     {
       "id": "k_cle",
@@ -1422,18 +1452,17 @@
       "Rental: both adults on the contract; child seat booked; one-way fee and fuel policy checked; no unsealed roads.",
       "Book the free Twelve Apostles slot.",
       "On 24 Dec, buy Christmas food in Lorne or Apollo Bay and fill the tank.",
-      "Eat or bin fresh fruit, tomatoes and capsicum before the SA border on 26 Dec: SA bans them.",
+      "No fresh fruit, tomatoes or capsicum into SA on 26 Dec: eat or bin them.",
       "Check VicTraffic (Traffic SA from 26 Dec) and the fire danger rating each evening.",
-      "SA clocks are 30 min behind Victoria.",
       "Download offline maps. Emergency: 000."
     ],
     "packing": [
       "Sun hats, sunscreen, water bottles",
-      "Warm layer: coast wind is cold even in summer",
+      "Warm layer: the coast is windy",
       "Shoes with grip for steps and boardwalks",
-      "Picnic gear and a cooler bag for Christmas Day",
+      "Picnic gear and a cooler bag",
       "Car charger and phone mount",
-      "Motion-sickness tablets: the road is very winding"
+      "Motion-sickness tablets: winding road"
     ]
   },
   "report": {
@@ -1450,12 +1479,14 @@
       "prep"
     ],
     "open_items": [
-      "Rental: ask whether both drivers qualify (age, years licensed).",
-      "IHG: hotels found only in Geelong and Adelaide, so 3 nights are non-brand. Geelong also has a Crowne Plaza.",
-      "Hotel prices not checked yet: filter ≤A$350, 1 room for 3, free cancellation.",
+      "Rental: do both drivers qualify (age, years licensed), and is the Adelaide desk open on 28 Dec (public holiday)?",
+      "IHG hotels found only in Geelong and Adelaide, so 3 nights are non-brand.",
+      "Hotel prices unchecked: filter ≤A$350, 1 room for 3, free cancellation.",
       "Apollo Bay: ask the IGA about its hours on 24 Dec, or buy the food in Lorne.",
       "Victoria Lodge: ask who is at the desk on Christmas Day.",
-      "Christmas dinner in Portland: book now, or self-cater."
+      "Christmas dinner in Portland: book now, or self-cater.",
+      "Robe on 26 Dec (public holiday): check which cafés open, or bring a picnic.",
+      "Portland-Nelson Road on 26 Dec: look for works on VicTraffic the week before."
     ]
   }
 }

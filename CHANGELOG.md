@@ -2,7 +2,7 @@
 
 ## 1.4.0 (2026-12-30)
 
-Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.0 format still load with the same verdicts, but may gain two warnings: `long_day` and `meal`. Translated reports need the new labels `mi`, `charge`, `credit`, `checks.long_day` and `checks.meal`: run `render_report.py --print-labels` again.
+Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.0 format still load. They may gain two warnings, `long_day` and `meal`, and findings that were missed before: see Changed and Fixed. Translated reports need the new labels `mi`, `charge`, `credit`, `also_warn`, `also_warn_1`, `checks.long_day` and `checks.meal`: run `render_report.py --print-labels` again.
 
 ### Added
 
@@ -12,6 +12,9 @@ Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.
 - `report.units`: `mi` prints every distance and speed in miles. The plan and the checker stay in km. Relabelling `km` as miles gives a warning, because it changes only the word.
 - `render_report.py --hide-refs` leaves out the booking references, for a copy to someone outside the trip, and warns if one is still in another text.
 - Reports with routed drives end with the credit for OpenStreetMap and OSRM.
+- The requirement `no_drive_after_dark`, with an optional `buffer_min`. It fails on every drive after sunset or before sunrise, whatever `rules` and `night_ok` allow. Recorded as a confirmed `manual` item, "no driving after dark" stayed "met" on such a day.
+- The edit check names the roads a changed plan takes and the old one didn't, so that they get looked up too.
+- The version is in `SKILL.md`, and the README says how to update.
 - The skill now asks about drivers under 25, 70 or over, or licensed for under two years, and records whether the rental firm accepts every driver and lets the car into every country. It looks up vignettes, restricted zones, number-plate registration and the equipment each country requires, plans more time and a spare day for snow, gravel or strong wind, and reminds drivers who are used to the other side of the road which side to keep to.
 - `references/report-format.md`, with the fields, options and labels of the report. They were in `plan-format.md`.
 - A README note for a Python that refuses `pip install`, such as Homebrew's.
@@ -21,10 +24,22 @@ Electric cars, trips abroad, long days and a shorter document. Plans in the 1.3.
 - PDF reports no longer start the days and the bookings on a new page. The example has 4 pages instead of 6.
 - In the tables of PDF and HTML reports, a link shows only the site's name. It still opens the full address.
 - A stay's `cost` is defined as the total for the night with taxes and mandatory fees, and the intake asks for the budget that way.
+- A `max_budget` is unknown until every item in `bookings` that isn't cancelled has a `cost` (0 if it is free), not only the booked ones.
+- A plan without any fact is unknown, as one without requirements is.
+- A backup plan whose roads or ferries nobody looked up counts as open, and the report no longer says that it passes every check.
+- With open questions, the report's headline also counts the warnings. A ticket that doesn't fit the plan is always listed with the reason, also in a brief report.
+- `route_legs.py` no longer looks up a place by its internal id: give it a `name` or a `query`.
 
 ### Fixed
 
-- Moving an unbooked night to another town is no longer listed as a new warning by the edit check.
+- A hotel reception that closed the evening before fails when the car leaves after midnight, as it does when the car leaves before.
+- A ticket for a day on which the plan only starts at that place, or drives through, fails like one for any other wrong day. If the plan ends that day there, as for a dinner, it warns. A `book_by` after the visit fails also when the item has no date, or an old one.
+- A room that is `cancelled` in `bookings` but still booked in its stay is unknown.
+- The edit check no longer counts deleted `hours` of a car return, or a meal, fuel or airport stop that is called something else, as a repair. It names a drive relabelled as a ride or ferry also when its km changed.
+- `choose_nights.py` keeps the flight's check-in when the last day is a single stop, and no longer leaves notes about the old hotel when it picks another one in the same town.
+- Tags written as one text, "beach, boat", count as two. Hotels that share a bare address such as `ihg.com` as their source give the same warning as with a link. A number in a block where the checker doesn't read it, such as `fuel_left_km` on the vehicle, is named.
+- Only Markdown reports get the length warnings of the phone layout. A list where the report expects text, or as the `source` of a stay, is named instead of ending in a type error.
+- Moving an unbooked night to another town or another day is no longer listed as a new warning by the edit check. A booked room that isn't booked any more always is.
 - A PDF that ends with a table no longer risks an empty last page.
 - A translated `km` label is also used for the figures of an imported itinerary.
 - In a translated checker sentence, a day or a driving time that touches a Chinese or Japanese character is written out like any other.
@@ -136,6 +151,7 @@ Documentation:
 - An unknown section or file type in `render_report.py` exits with 3, as an invalid plan does, instead of 2.
 - Changed rules are listed in the checker's output and in the report.
 - A stay's `status` outside the documented values, or two constraints with one `id`, makes a plan invalid.
+- `avoid_tag` fails on every stop with the tag, also where a day only starts or ends, not only on visits. `booking: required` is checked on every kind of stop. `arrive_between` ignores the stop a day starts from. An unbooked item with a `book_by` after its date fails.
 
 ### Added
 
