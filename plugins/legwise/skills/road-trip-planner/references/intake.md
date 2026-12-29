@@ -79,7 +79,7 @@ For a campervan, ask about campsites and holiday parks instead of brand and room
 What these answers become in the plan:
 
 - **Brand:** the names in `preferences.hotel_brands`, and the chain in each `stay.brand`. Price first: `"brand_rule": "price_first"`, which makes `choose_nights.py` rank by cost, and "price first" in the `brand_note` of a cheaper night elsewhere. Before promising brand nights, check on the chain's own site where it really has hotels along the route. Where it has none, offer the trade-off as a question, such as one other night that reaches a must-see.
-- **After dark:** "never" is the default. Lit town stretches: `night_ok: true` on those legs only. Motorways and main roads: `night_ok: true` on those legs, and `rules.night_ok_max_min` raised to the longest run of them, such as 240 (a leg counts in full, even if only its end is dark). Other roads then still fail after sunset, as they should: animals, no lighting, no help nearby. Only someone who says that any road is fine gets `no_drive_after_sunset: false` and `no_drive_before_sunrise: false`.
+- **After dark:** "never" is the default, and becomes a `no_drive_after_dark` constraint. The other answers get none. Lit town stretches: `night_ok: true` on those legs only. Motorways and main roads: `night_ok: true` on those legs, and `rules.night_ok_max_min` raised to the longest run of them, such as 240 (a leg counts in full, even if only its end is dark). Other roads then still fail after sunset, as they should: animals, no lighting, no help nearby. Only someone who says that any road is fine gets `no_drive_after_sunset: false` and `no_drive_before_sunrise: false`.
 - **Last day:** no sightseeing becomes a `no_visits_on` constraint.
 
 ## Card 5: interests and the document

@@ -100,7 +100,7 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. Every distance is in km
 
 `route_legs.py` records the match in `matched` and the text it sent in `geocoded_from`. When `query` changes, it looks the place up again and measures the drives beside it again. To set coordinates by hand, delete `geocoded_from` and the legs on both sides. A place without `geocoded_from` (set by hand, or from before 1.3.0) is never looked up again unless you delete `lat`, `lon` and those legs.
 
-`tags` is an optional list describing a place, used by `avoid_tag`. Use a small vocabulary such as `beach`, `boat`, `long_walk`, `heights`, `paid_tour`, `cave`, `museum`, `city` and `unsealed_road`. When any `avoid_tag` constraint exists, give every visited place a `tags` list, even an empty one, because an untagged visit stays UNKNOWN.
+`tags` is an optional list describing a place, used by `avoid_tag`. Use a small vocabulary such as `beach`, `boat`, `long_walk`, `heights`, `paid_tour`, `cave`, `museum`, `city` and `unsealed_road`. With an `avoid_tag` constraint, give every visited place a `tags` list, even an empty one: an untagged visit is UNKNOWN.
 
 **`preferences`** (optional) records the intake answers that aren't hard limits, so later versions keep them. For example: `{"hotel_brands": ["Accor"], "min_nights_per_stop": 2, "brand_rule": "as many as possible", "room": "two beds", "pace": "max sights", "interests": [...], "diet": "vegetarian", "drivers": 1, "residence": "France"}`. The scripts read only four:
 
@@ -114,7 +114,7 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. Every distance is in km
 **`days[].claimed_km`** and **`days[].claimed_drive_min`** are the distance and driving time a source itinerary states for the whole day.
 
 - The time warns only when the routed time is longer. A shorter routed distance can mean that the router took another road, so look at `via` first.
-- If the source's figure covers only some drives, compare it with those legs before calling it wrong, and name the drive it left out.
+- If the source's figure covers only some drives, compare it with those, and name the one it left out.
 - On a day you change, delete both.
 
 **`days[].stops[]`**
@@ -122,9 +122,9 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. Every distance is in km
 | Field | Meaning |
 |---|---|
 | `place` | Place id |
-| `kind` | `start`, `visit`, `fuel`, `meal`, `overnight`, `airport` or `pass` (a waypoint) |
+| `kind` | `start`, `visit`, `fuel`, `meal`, `overnight`, `airport` or `pass`: a waypoint, or an errand without a ticket (a bag drop, a rental desk) with `dwell_min` and `hours`. Every day begins with a `start`: a visit where they slept is its second stop |
 | `dwell_min` | Minutes at the stop. A `visit` or `meal` without it is UNKNOWN |
-| `hours` | `"always"`, `"closed"`, `["09:00", "17:00"]`, or several periods: `[["09:00", "12:30"], ["14:00", "18:00"]]`. Closing at or before the opening time means the next day (`["17:00", "02:00"]`). `visit`, `fuel` and `meal` stops are UNKNOWN without it. They are checked on any other kind too, such as a rental branch's `start` or `airport` stop. The clock waits for the opening time. For an arrival after midnight, the next day's periods that start before 06:00 count too |
+| `hours` | `"always"`, `"closed"`, `["09:00", "17:00"]`, or several periods: `[["09:00", "12:30"], ["14:00", "18:00"]]`. Closing at or before the opening is the next day (`["17:00", "02:00"]`). `"always"` is for a place without staff, gate or pump, or one that a source says never closes. `visit`, `fuel` and `meal` stops are UNKNOWN without it. They are checked on any other kind too, such as a rental branch's `start` or `airport` stop. The clock waits for the opening time. For an arrival after midnight, the next day's periods that start before 06:00 count too |
 | `hours_for` | The visit's date, once you have checked the hours for that day. If the visit moves to another date, the hours turn UNKNOWN. One warning counts the visits without `hours_for` |
 | `closed_on` | Weekdays (`"Mon"`) and dates the place is shut. A visit on one FAILs, so weekly closing days survive a date change. If the place opens on its closing day for a holiday, leave that weekday out and record that day's `hours` with `hours_for` |
 | `last_entry` | Latest time to get in. Later FAILs |
@@ -152,46 +152,46 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. Every distance is in km
 
 A leg measured between other places, shorter than the straight line or faster than 130 km/h is UNKNOWN (`stale_leg`). A leg without `from` and `to`, such as one from before 1.2.0, can't show that it is old: delete it when its stop, or the stop before, is another one now.
 
-**Ferry, walk and ride legs** count towards the clock and as a break, but not as driving: no km, fuel, daily limit, drive buffer or daylight check. The same goes for the ferry part of a drive. `km` 0 with minutes is a ferry too, unless the leg has a `mode` or `ferry_min`.
+**Ferry, walk and ride legs**, and the ferry part of a drive, count towards the clock and as a break, but not as driving: no km, fuel, daily limit, drive buffer or daylight check. `km` 0 with minutes is a ferry too, unless the leg has a `mode` or `ferry_min`.
 
 **`days[].stay`** needs `name`, `place`, `status`, `check_in_until`, and `source` unless booked. Every night except the last day needs one, and its place must match the day's last stop.
 
 - `status` is `booked`, `held`, `unbooked`, `walk_up` or `cancelled`. An unbooked or cancelled room for tonight or tomorrow FAILs.
 - `date` is the first night on the confirmation of a booked or held room. If the plan arrives on another date, it FAILs.
 - `check_in_from` is when the room is ready. Arriving more than an hour earlier WARNs: add a stop, or ask to leave the bags.
-- `check_in_until` is the latest check-in, or `"always"`. Leave it out until a source says it. A time before 06:00 is the next morning, unless the day itself leaves before that time.
+- `check_in_until` is the latest check-in, or `"always"`. Leave it out until a source says it. A time before 06:00 is the next morning, unless the day itself leaves before that time. For an arrival before 06:00, the evening before counts.
 - `book_by` is the date to book the room by, and FAILs once passed. Record a room's deadline in one place, here or in `bookings`: in both, it is reported twice.
 - `brand` is the chain or loyalty program the traveller named, such as "Accor" (not "Novotel"), so that `min_nights_brand` counts it. When `preferences.hotel_brands` is set, a night at another brand is UNKNOWN without a `brand_note` saying why, ideally naming the checked plan that tried the brand hotel.
 - `cost` is the total for that night, for the whole party, with taxes and mandatory fees, even those paid on arrival. A price before tax isn't a `cost`: leave it out, and put the price and what is missing in an unverified fact. The budget then stays UNKNOWN instead of passing on too low a number.
 - `sleeps` is how many the room sleeps. Fewer than a numeric `trip.travellers` WARNs.
-- For a booked stay, also keep `ref`, `room`, `currency`, `paid`, `cancel` (the terms as stated), `check_out_by` and `due_on_arrival` (an amount in the stay's currency, or text). The last two are only printed. `paid` is `true`, `false` (prints as "pay on arrival") or a text: any text, such as "Pending", means not confirmed and gives a warning.
+- For a booked stay, also keep `ref`, `room`, `currency`, `paid`, `cancel` (the terms as stated), `check_out_by` and `due_on_arrival` (an amount in the stay's currency, or text). The last two are only printed. `paid` is `true`, `false` (prints as "pay on arrival") or a text such as "Pending": not confirmed, so it WARNs.
 
 **`bookings`** (optional) lists what needs booking. Each item has `id`, `what`, `date`, `status` (`unbooked`, `pending`, `booked`, `walk_up` or `cancelled`), and `book_by` while unbooked. Optional fields are `place` (links it to a stop), `time`, `ref`, `source`, `cancel`, and `cost`, `currency` and `paid` as on a stay. An item is a room if it has the stay's `place`, and either the stay's `ref` or a `what` that is the stay's name, alone or with only words about the room or the nights ("Twin room at the Example Motel, 2 nights"). With any other word, as in "Example Motel dinner" or "Example Motel, 10 Nov", it is no room. For a room worded differently, add the stay's `ref`.
 
 - **Deadline:** an unbooked item past `book_by` FAILs, one within `rules.book_by_warn_days` WARNs, and one without `book_by` is UNKNOWN. A `book_by` after the visit's date FAILs. A pending item WARNs. A `walk_up` item for a stop with `booking: required` is UNKNOWN.
-- **Wrong date:** the checker compares `date` with the days the plan is at `place`. A booked or pending item for another day FAILs for a visit, a meal, a stop with `booking: required` or a room, and WARNs for any other stop, such as a flight, a ferry or car hire. An unbooked one only WARNs. For a room, `date` is the first night, unless the stay has its own `date`, which is compared instead. One row for each night is fine too.
-- **Wrong time:** `time` is the start, pick-up, departure or landing at `place`. A booked or pending item FAILs if the plan is there that day but arrives after `time`, or drives on before it (a car available from 10:00). A `be_by` decides the arrival instead, because a timed entry may allow an hour: so when a booked time changes, change `hours` and `be_by` too. But at an `airport`, or a `pass` before a ferry or ride, a `be_by` later than `time` FAILs. The car may drive on before someone else's flight if the stop is an `airport`. For its own return, or someone else's bus or landing, leave out `place`. A room's own row isn't compared.
+- **Wrong date:** the checker compares `date` with the days of a visit, a meal or a stop with `booking: required` at `place`. A booked or pending item for another day FAILs, and so does one for a room. But where nothing is `required`, a day with an `airport` stop there fits (a flight), and one that ends there only WARNs (a dinner). With only other stops there (a ferry, a hire car), it WARNs if the plan isn't there that day. An unbooked item only WARNs. For a room, `date` is the first night, unless the stay has its own `date`, which then counts. One row per night is fine too.
+- **Wrong time:** `time` is the start, pick-up, departure or landing at `place`. A booked or pending item FAILs if the plan is there that day but arrives after `time`, or drives on before it (a car available from 10:00). A `be_by` decides the arrival instead, because a timed entry may allow an hour: so when a booked time changes, change `hours` and `be_by` too. But at an `airport`, or a `pass` before a ferry or ride, a `be_by` later than `time` FAILs. The car may drive on before someone else's flight if the stop is an `airport`. For its own return, or someone else's bus, landing or earlier flight, leave out `place`. A room's own row isn't compared.
 - **No stop there:** a booked or pending item for a place that is no stop WARNs: cancel it or ask for a refund.
 - **Several days:** a pass needs one row for each day, with the same `ref` and its own `id`. With only the first day's, a `required` stop is UNKNOWN on the later days.
 
 **`extra_costs`** (optional) lists costs that are neither a stay nor a booking, for `max_budget`: `[{"what": "Fuel", "cost": 240, "currency": "NZD"}]`.
 
-**`facts`** holds real-world claims that the scripts cannot compute. Each needs `claim`, `status`, `source` and `checked`. Anything not marked `verified` with a source is UNKNOWN. The checker can't tell where a stop's `hours` came from, or that a fact is missing, so record the source of every opening time here. Optional `topic`: `"roads"` marks your road check for these dates, `"ferry"` your check of sailing times and booking. "Verified" only means that the claim is true: a verified "the road is closed" fails nothing, so put a closure on the leg.
+**`facts`** holds real-world claims that the scripts cannot compute. Each needs `claim`, `status`, `source` and `checked`. Anything not marked `verified` with a source is UNKNOWN, and so is a plan without facts. The checker can't tell where a stop's `hours` came from, so record the source of every opening time here. Optional `topic`: `"roads"` marks your road check for these dates, `"ferry"` your check of sailing times and booking. "Verified" only means that the claim is true: a verified "the road is closed" fails nothing, so put a closure on the leg.
 
-**`contingencies`** (optional) lists backup plans for road or weather risks: `risk`, `trigger` (what to watch), `decide_by` (date), `plan` (what changes), `plan_file` and `source`. The report shows them under open items.
+**`contingencies`** (optional) lists backup plans for road or weather risks: `risk`, `trigger` (what to watch), `decide_by` (date), `plan` (what changes), `plan_file` and `source`.
 
-- `plan_file` names the backup's own plan file, next to this one. It is checked along with this plan: a WARN if it fails, or leaves open something this plan doesn't, and UNKNOWN if it can't be read or is this plan itself.
-- Give each backup its own `risk` text: the checker and the report use it as its name.
+- `plan_file` names the backup's own plan file, next to this one. It is checked along with this plan: a WARN if it fails, or leaves open something this plan doesn't (also a road or ferry check), and UNKNOWN if it can't be read or is this plan itself.
+- Give each backup its own `risk` text: the scripts use it as its name.
 - A `decide_by` date that has passed WARNs.
 - The report says when its file passes, so don't write "checked" yourself.
 
-**`overnight_candidates`** (optional, used by `choose_nights.py`) lists towns or hotels that could host a night: `place` (a place id with coordinates), `after` (the place on the current route it sits after), and optionally `brand`, `name`, `cost`, `currency`, `source`, `sleeps`, `check_in_from`, `check_in_until`, `check_out_by` and `refuel`.
+**`overnight_candidates`** (optional, for `choose_nights.py`) lists towns or hotels that could host a night: `place` (a place id with coordinates), `after` (the place on the current route it sits after), and optionally `brand`, `name`, `cost`, `currency`, `source`, `sleeps`, `check_in_from`, `check_in_until`, `check_out_by` and `refuel`.
 
 - List them in travel order. The current stays are always candidates too.
 - `after` puts the town behind every pass of that place. If the route doesn't pass there, `after` can name an earlier candidate. When you drop a stop, correct every `after` that names it.
 - List a town again, `after` itself, to allow a second night there.
 - Two hotels in one town count as one option, unless only one is a preferred brand or, with `price_first`, their costs differ. `price_first` needs all costs in one currency.
-- The script needs `max_daily_km`, `max_daily_drive_min`, `--max-km` or `--max-drive-min`. It keeps booked nights, dated tickets, `must_stay`, `no_visits_on` and the order of the sights.
+- The script needs a daily limit (`max_daily_km`, `max_daily_drive_min` or its options). It keeps booked nights, dated tickets, `must_stay`, `no_visits_on` and the order of the sights.
 
 ## Patterns
 
@@ -209,17 +209,17 @@ A leg measured between other places, shorter than the straight line or faster th
 
 After an overnight crossing, end the day at the arrival harbour, with the cabin as its `stay`, and start the drive on the next day's date.
 
-Enter the Channel Tunnel this way too, as a `ride`: the router calls it a ferry, and "no ferries" would fail on it.
+Enter the Channel Tunnel this way too, as a `ride`: the router calls it a ferry.
 
 **A rental car:** put the branch's opening hours for that date in `hours` (and `hours_for`) on the pick-up and the return stop, or `"always"` with a source if keys can be dropped after hours. When the car goes back before a flight, make the return and the terminal two stops, each with its own `be_by`.
 
-**A closed road:** `"closed": "landslip, both ways, until 28 Dec (road authority, 25 Dec)"` on every leg that uses it. The plan then FAILs, so a detour with its own numbers counts as an improvement. Save the closure as a version first, without `--baseline`, and compare the detour with that one. To wait for it to reopen, move the drive to that day without `closed`, and add an unverified fact that the road reopens then, with who said so. If the only open road breaks one of the traveller's limits, ask them.
+**A closed road:** `"closed": "landslip, both ways, until 28 Dec (road authority, 25 Dec)"` on every leg that uses it. The plan then FAILs, so a detour with its own numbers counts as an improvement. Save the closure as a version first, without `--baseline`, and compare the detour with that one. To wait for it to reopen, move the drive to that day without `closed`, and add an unverified fact with who says that it reopens then. If the only open road breaks one of the traveller's limits, ask them.
 
-**Travellers who leave separately:** the timeline follows the car. For anyone leaving another way, add:
+**Travellers who leave separately:** the timeline follows the car. For the others, add:
 
 - a line in that day's `intro`, and in the `short` of the stop where they part: when they leave, how, and by when they must be at the airport. Say whose times the table shows;
 - a `manual` constraint for the transfer, `confirmed` once the transfer is arranged, not once the ticket is seen;
-- a `bookings` item without `place` for a taxi or shuttle that needs booking.
+- their flight, and a taxi or shuttle that needs booking, as `bookings` items without `place`: the car isn't there for them.
 
 ## A trip under way
 
@@ -255,22 +255,23 @@ Start today where and when it really started, and enter the driving so far as on
 | `arrive_between` | `place`, `from`, `to`, optional `date` | First arrival, local time. A day's first stop is no arrival |
 | `min_dwell` | `place`, `minutes` | Total time at the place |
 | `min_nights_brand` | `brand` (a name or a list), `nights` | Nights at any of the brands |
-| `max_budget` | `amount`, optional `currency` | Sum of the stays, `extra_costs`, and `bookings` that are neither cancelled nor a stay's own room. A missing cost (of a stay, an extra cost, or a booked or pending item) or a second currency is UNKNOWN. Write `0` for what is free or counted elsewhere, such as the other days of a pass |
+| `max_budget` | `amount`, optional `currency` | Sum of the stays, `extra_costs`, and `bookings` that are neither cancelled nor a stay's own room. A missing cost, also of an unbooked item, or a second currency is UNKNOWN. Write `0` for what is free or counted elsewhere, such as the other days of a pass |
 | `max_nightly_cost` | `amount`, optional `currency` | Every stay's `cost`, with the same two exceptions |
 | `avoid_tag` | `tag` (a name or a list) | No stop's place carries the tag. An untagged visit, or only a similar spelling, is UNKNOWN. With `ferry`, `boat` or `boats`, no leg may use a ferry either, and a drive without `ferry_min` is UNKNOWN: run `route_legs.py --force`, or add `ferry_min` (0 for none) to legs entered by hand |
+| `no_drive_after_dark` | optional `buffer_min` | Every drive is in daylight, whatever `rules` and `night_ok` allow. The sunset limit is the larger of `buffer_min` and `rules.sunset_buffer_min`. A drive that breaks it is one `daylight` FAIL |
 | `no_visits_on` | `date` | No `visit` stops on that date, such as the day someone flies out |
-| `manual` | none | UNKNOWN until the item has a `confirmed` string saying who confirmed it and how |
+| `manual` | none | UNKNOWN until the item has a `confirmed` string saying who confirmed it and how. Not for what the checker can check: it would stay "met" in a plan that breaks it |
 
 An unrecognised type, or a missing or unknown param, FAILs. Each constraint needs its own `id`.
 
 ## Checking an edit
 
-`verify_trip.py new.json --baseline old.json` compares both plans, and always prints the new plan's own verdict last. While the trip is under way, only findings from today on count, in both plans.
+`verify_trip.py new.json --baseline old.json` compares both plans, and always prints the new plan's own verdict last. During the trip, only findings from today on count, in both plans.
 
 - **Rejected:** a new FAIL, or one that grows by more than 5 (minutes, km or cost). For requirements that count things (`min_nights_brand`, `no_visits_on` and `avoid_tag`), any growth. A new UNKNOWN, unless `--allow-new-unknowns` (a requirement that was met must stay met). An edit that improves nothing, unless `--user-requested`.
 - **Rejected unless `--dropped ID` names it:** a requirement removed or loosened, a rule loosened (also through `drivers`), a larger `range_km`, a larger or missing `charge_to_pct`, a new `night_ok`, or a booked room or a booked or pending item that moved or disappeared. An item whose `date`, `time` or `place` changed has moved. Copy the ID from the rejection, such as `c1`, `range_km` or `stay:<place>`. To change a limit, edit it under the same id. A `manual` requirement counts as changed when its wording changes.
-- **Accepted, but listed under "got worse":** new or bigger warnings, a longer longest day, less margin before sunset, fewer brand nights, 5 minutes or more of extra driving, a drive relabelled as another mode, a later `be_by`, a booking set to `cancelled`, a held room that is no longer in the plan, another hotel name on a booked stay, or a FAIL or UNKNOWN that moved to another day.
+- **Accepted, but listed under "got worse":** new or bigger warnings, a longer longest day, less margin before sunset, fewer brand nights, 5 minutes or more of extra driving, a drive relabelled as another mode, roads the old plan didn't take, a later `be_by`, a booking set to `cancelled`, a held room that is no longer in the plan, another hotel name or status on a booked stay, or a FAIL or UNKNOWN that moved to another day.
 - **An improvement:** fewer findings, a FAIL or warning that shrinks by more than 5, a shorter longest day, more margin before sunset, or more brand nights. With every visit kept, also 5 minutes less driving, or fewer hotels if `min_nights_per_stop` is 2 or more.
-- **Not an improvement:** a failure that can't be checked any more, a long-day warning that a new `max_daily_drive_min` replaces, or a finding lost by turning a visit into another kind of stop or by deleting a fact, booking, extra cost, preferred brand, `be_by`, `closed_on`, `hours_for`, `last_entry`, `fuel_left_km`, `claimed_km`, `claimed_drive_min`, a booking's `cost`, a backup's `plan_file`, a stay's `date`, `book_by`, `check_in_from` or `sleeps`, or a leg's `from`, `to`, `closed` or `off_road_km`.
+- **Not an improvement:** a failure that can't be checked any more, a long-day warning that a new `max_daily_drive_min` replaces, or a finding lost by giving a stop another kind or by deleting a fact, booking, extra cost, preferred brand, `hours`, `be_by`, `closed_on`, `hours_for`, `last_entry`, `fuel_left_km`, `claimed_km`, `claimed_drive_min`, a booking's `cost`, a backup's `plan_file`, a stay's `date`, `book_by`, `check_in_from` or `sleeps`, or a leg's `from`, `to`, `closed` or `off_road_km`.
 
 When dates move, use `--user-requested --allow-new-unknowns`: hours checked for the old dates turn UNKNOWN until you look them up again.

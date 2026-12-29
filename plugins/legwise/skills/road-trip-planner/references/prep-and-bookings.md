@@ -26,7 +26,7 @@ The stop holds the session itself, so that the clock waits for the start. For th
  "dwell_min": 45, "be_by": "10:25", "booking": "required"}
 ```
 
-`status` is one of `unbooked`, `pending` (ordered, payment not confirmed), `booked`, `walk_up` (sold on the day, with a source saying so) or `cancelled`. Give an item its `place`, so that the checker can compare its date and `time` with the visit (a flight, ferry or hire car on another day only warns). Leave `place` out where the car needn't match the `time`: its own return, or someone else's bus or landing. A pass for several days needs one item for each day: same `ref`, its own `id`, and `cost` 0 on all but one. When a sight is dropped, have the traveller cancel its ticket first, and then set `cancelled`.
+`status` is one of `unbooked`, `pending` (ordered, payment not confirmed), `booked`, `walk_up` (sold on the day, with a source saying so) or `cancelled`. Give an item its `place`, so that the checker can compare its date and `time` with the visit. A flight, ferry or hire car on another day only warns. But if a ferry or hire car leaves from a place with a visit or a meal on another day, its date is compared with that visit: give the terminal or desk its own place id, or leave `place` out. Leave it out too where the car needn't match the `time`: its own return, or someone else's bus, landing or earlier flight. A pass for several days needs one item for each day: same `ref`, its own `id`, and `cost` 0 on all but one. When a sight is dropped, have the traveller cancel its ticket first, and then set `cancelled`.
 
 Work out each `book_by` from evidence, not a general rule:
 
