@@ -8,9 +8,10 @@ A plan is one JSON file. Write the places and stops, and leave out `lat`, `lon` 
 - [Fields](#fields): every part of the plan, with what the checker does with it
 - [Patterns](#patterns): fixed session, sailing, rental car, closed road, travellers who leave separately
 - [A trip under way](#a-trip-under-way)
-- [Report text](#report-text)
 - [Constraint types](#constraint-types)
 - [Checking an edit](#checking-an-edit)
+
+The texts and options of the document are in `report-format.md`.
 
 ## Example
 
@@ -54,13 +55,19 @@ A plan is one JSON file. Write the places and stops, and leave out `lat`, `lon` 
 }
 ```
 
-A lunch stop has the kind `meal`, with `dwell_min` and the kitchen's `hours`.
+A lunch stop has the kind `meal`, with `dwell_min` and the kitchen's `hours`. If they eat at a fuel stop or a sight, put `"meal": true` on that stop instead.
 
 ## Fields
 
-Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. The checker warns about most misspelt fields, any unknown rule and any unknown field on a stop. A name starting with `x_` is never reported: use one for your own notes.
+Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. Every distance is in km: convert miles (1 mile is 1.609 km). The checker warns about most misspelt fields, any unknown rule and any unknown field on a stop. A name starting with `x_` is never reported: use one for your own notes.
 
 **`vehicle.range_km`** is the real range on a full tank. The fuel check assumes a full tank at the start of the plan and resets only at stops with `"refuel": true`. If the car starts a day with less, put what is left in that day's `fuel_left_km`: the count restarts from it, minus the reserve.
+
+**`vehicle.charge_to_pct`** marks an electric car. It is the share of `range_km` in the battery after a charge on the way: 80 is usual, since fast chargers slow down after that. `range_km` is then the real range at motorway speed in that season.
+
+- A `refuel` stop between a day's first and last stop charges to that share. Give it the charging time in `dwell_min`: without one it is UNKNOWN. At a day's first or last stop, where the car stands overnight, `refuel` means a full battery.
+- The reserve is held back from what is in the battery: 80% of 400 km gives 256 km to use.
+- A charger on the way: `{"place": "chg", "kind": "fuel", "refuel": true, "dwell_min": 40, "hours": "always", "meal": true}`, with `meal` if they eat there. A hotel with a charger has `"refuel": true` on its `overnight` stop, and `"hours": "always"` once a source or the hotel confirms that guests can charge overnight.
 
 **`rules`** overrides these defaults. The checker and the report list every rule you change:
 
@@ -76,6 +83,7 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. The checker warns about
 | `min_rest_min` | 480 | Warns if a day leaves sooner than this after the previous one arrived, unless the previous one ended with a ferry or a ride at least this long |
 | `fuel_reserve_pct` | 20 | Share of the range held back |
 | `max_fact_age_days` | 30 | Warns when a verified fact is older |
+| `long_day_drive_min` | 480 | Warns once, naming the days with more driving than this before the buffer. 420 if `preferences.drivers` is 1. A `max_daily_drive_min` requirement replaces this warning: shorten the day, or ask the traveller and record the hours they accept |
 | `claimed_km_tolerance_pct` | 10 | Warns if the routed distance differs from `claimed_km` by more, or the routed time is longer than `claimed_drive_min` by more |
 | `min_plausible_kmh` | 65 | Warns if a leg of 100 km or more averages below this. Lower it for mountain, coast or fjord roads, once the map points are checked |
 | `book_by_warn_days` | 7 | Warns when an unbooked item's `book_by` is this close |
@@ -94,11 +102,12 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. The checker warns about
 
 `tags` is an optional list describing a place, used by `avoid_tag`. Use a small vocabulary such as `beach`, `boat`, `long_walk`, `heights`, `paid_tour`, `cave`, `museum`, `city` and `unsealed_road`. When any `avoid_tag` constraint exists, give every visited place a `tags` list, even an empty one, because an untagged visit stays UNKNOWN.
 
-**`preferences`** (optional) records the intake answers that aren't hard limits, so later versions keep them. For example: `{"hotel_brands": ["Accor"], "min_nights_per_stop": 2, "brand_rule": "as many as possible", "room": "two beds", "pace": "max sights", "interests": [...], "diet": "vegetarian", "drivers": 1, "residence": "France"}`. The scripts read only three:
+**`preferences`** (optional) records the intake answers that aren't hard limits, so later versions keep them. For example: `{"hotel_brands": ["Accor"], "min_nights_per_stop": 2, "brand_rule": "as many as possible", "room": "two beds", "pace": "max sights", "interests": [...], "diet": "vegetarian", "drivers": 1, "residence": "France"}`. The scripts read only four:
 
 - `hotel_brands`: see `brand_note` below.
 - `min_nights_per_stop`: from 2 up, `choose_nights.py` prefers fewer hotels among options with equal brand nights, and the edit check counts fewer hotels as an improvement.
 - `brand_rule`: only `"price_first"` has an effect. `choose_nights.py` then ranks by the lowest total cost, before brand nights.
+- `drivers`: how many people drive, as a number. With 1, long days warn from 7 hours, not 8.
 
 **`days[].date`** is required and **`days[].depart`** is when the car leaves. Without `depart`, no time that day can be checked.
 
@@ -121,9 +130,10 @@ Times are local, as `"HH:MM"`, and dates `"YYYY-MM-DD"`. The checker warns about
 | `last_entry` | Latest time to get in. Later FAILs |
 | `refuel` | True if the tank gets filled here. If the next fuel is out of range with this pump shut, its hours must be known: one UNKNOWN lists all such pumps. Record them in `hours` on this stop. On a `visit` or `meal`, `hours` belongs to the sight or kitchen, so add a `fuel` stop. If you arrive after the pump closes, put `refuel` and `hours` on the next day's first stop |
 | `be_by` | Latest arrival, such as a flight check-in. An `airport` stop at the end of a drive is UNKNOWN without it. A time before 06:00 means the next morning only if the day leaves after it and arrives more than 12 hours past it |
+| `meal` | True if they also eat here, at a sight with a café, a picnic spot or a charger. A day with 5 hours or more of driving that leaves before 12:00 and arrives after 14:00 WARNs without a `meal` stop or this. Breakfast and dinner don't count: they must be there at some time between 11:00 and 16:00. Add `fixed` to keep it at lunchtime in `order_stops.py` |
 | `fixed` | True keeps the stop, such as a car pick-up, in place in `order_stops.py` and on its day in `choose_nights.py`. False lets a meal or a return to the day's start move |
 | `booking` | For `visit` stops: `none`, `walk_up`, `recommended` or `required`, from a source checked for the travel year. A missing value is UNKNOWN. `required` FAILs, on any kind of stop, while `bookings` has no item for the `place` |
-| `note` / `short` | Report text for this stop: full and brief detail. Written in the traveller's language |
+| `note` / `short` | Text for this stop in the report: see `report-format.md` |
 | `leg` | How you got here from the previous stop: see below |
 
 **`stops[].leg`**
@@ -152,6 +162,7 @@ A leg measured between other places, shorter than the straight line or faster th
 - `check_in_until` is the latest check-in, or `"always"`. Leave it out until a source says it. A time before 06:00 is the next morning, unless the day itself leaves before that time.
 - `book_by` is the date to book the room by, and FAILs once passed. Record a room's deadline in one place, here or in `bookings`: in both, it is reported twice.
 - `brand` is the chain or loyalty program the traveller named, such as "Accor" (not "Novotel"), so that `min_nights_brand` counts it. When `preferences.hotel_brands` is set, a night at another brand is UNKNOWN without a `brand_note` saying why, ideally naming the checked plan that tried the brand hotel.
+- `cost` is the total for that night, for the whole party, with taxes and mandatory fees, even those paid on arrival. A price before tax isn't a `cost`: leave it out, and put the price and what is missing in an unverified fact. The budget then stays UNKNOWN instead of passing on too low a number.
 - `sleeps` is how many the room sleeps. Fewer than a numeric `trip.travellers` WARNs.
 - For a booked stay, also keep `ref`, `room`, `currency`, `paid`, `cancel` (the terms as stated), `check_out_by` and `due_on_arrival` (an amount in the stay's currency, or text). The last two are only printed. `paid` is `true`, `false` (prints as "pay on arrival") or a text: any text, such as "Pending", means not confirmed and gives a warning.
 
@@ -177,7 +188,7 @@ A leg measured between other places, shorter than the straight line or faster th
 **`overnight_candidates`** (optional, used by `choose_nights.py`) lists towns or hotels that could host a night: `place` (a place id with coordinates), `after` (the place on the current route it sits after), and optionally `brand`, `name`, `cost`, `currency`, `source`, `sleeps`, `check_in_from`, `check_in_until`, `check_out_by` and `refuel`.
 
 - List them in travel order. The current stays are always candidates too.
-- `after` puts the town behind every pass of that place. If the route doesn't pass there, `after` can name an earlier candidate.
+- `after` puts the town behind every pass of that place. If the route doesn't pass there, `after` can name an earlier candidate. When you drop a stop, correct every `after` that names it.
 - List a town again, `after` itself, to allow a second night there.
 - Two hotels in one town count as one option, unless only one is a preferred brand or, with `price_first`, their costs differ. `price_first` needs all costs in one currency.
 - The script needs `max_daily_km`, `max_daily_drive_min`, `--max-km` or `--max-drive-min`. It keeps booked nights, dated tickets, `must_stay`, `no_visits_on` and the order of the sights.
@@ -233,30 +244,6 @@ Start today where and when it really started, and enter the driving so far as on
 - `fuel_left_km` belongs to the morning: what the car shows now, plus the km driven today. If it refuelled on the way, add that pump as a stop with `refuel` instead. Planning tomorrow in the evening, set tomorrow's to what the car shows.
 - For a document, `render_report.py --from 2026-12-26` leaves out days, nights, bookings and backups with an earlier date, and keeps the day numbers. The rental car's row and last night's check-out time go too: if they still matter, repeat them in a note or start a day earlier.
 
-## Report text
-
-The report comes from the plan's own words, in the traveller's language. Only `render_report.py` uses these fields: `days[].title`, `days[].intro` and `days[].tips` (a list); `places[].label` (keyed by language code, such as `{"fr": "Cap Reinga"}`, shown before `name`); `prep` (`{"checklist": [...], "packing": [...]}`); and `report`. Stops add `note` and `short`.
-
-| Field | Meaning |
-|---|---|
-| `lang` | Language code. Labels are built in for English, and other languages need `labels` |
-| `format` | `pdf`, `html` or `md`. The `--out` file's extension goes first. Use `html` for right-to-left scripts |
-| `detail` | `full` prints each stop's `note` and roads and the day's `intro` and `tips`. `brief` prints `short` |
-| `sections` | Any of `overview`, `days`, `bookings`, `hotels`, `issues`, `prep` and `sources`, always in this order |
-| `layout` | Markdown only: `phone`, the default, turns tables into lists. `print` keeps them |
-| `title` | Instead of the trip's name |
-| `open_items` | A list that replaces the open questions and routine warnings, so name every unknown that matters in it. Failures, safety warnings, legs to measure, days without `depart`, claimed figures that differ and changed rules are always shown, and what the list replaces is counted |
-| `labels` | Translated labels (see below), or overrides of single English ones. Check names go under `checks` and statuses under `st`. A label ending in `_1` is the wording for exactly one. `day_head` can also use `{month}`, the month as a number. `messages` maps a checker sentence, exactly as the renderer's warning quotes it, to its translation |
-| `font` | `{"regular": path, "bold": path}` for PDF, when the system fonts lack characters the report uses. It must be a TrueType font |
-| `max_words_per_day` | Default 200. In the phone layout, the renderer warns when a day is longer. Web addresses and road names with their km don't count |
-| `max_words_total` | The same for the whole report. Default 400 plus `max_words_per_day` for each day, and at least 1600 |
-
-- **A detailed report** needs real content: a `note` of two to four sentences for each main stop, saying what to do there, how long it takes, any booking or cost and one practical tip, and an `intro` and two or three `tips` for each day.
-- **A short one:** `brief` and `phone`, without the sections they don't need, and at most 6 one-line `open_items`.
-- **Another language:** run `render_report.py --print-labels`, translate the values (keep the `{placeholders}`) and save them as `labels`. The script names every label and checker sentence it had to leave in English.
-- **Personal data:** the script refuses to print an email address, and warns about what looks like a phone, card or passport number or a birth date. That warning also comes for public numbers, such as a breakdown line, which may stay.
-- Whatever the sections can't hold goes in these text fields.
-
 ## Constraint types
 
 | Type | Params | Checks |
@@ -281,9 +268,9 @@ An unrecognised type, or a missing or unknown param, FAILs. Each constraint need
 `verify_trip.py new.json --baseline old.json` compares both plans, and always prints the new plan's own verdict last. While the trip is under way, only findings from today on count, in both plans.
 
 - **Rejected:** a new FAIL, or one that grows by more than 5 (minutes, km or cost). For requirements that count things (`min_nights_brand`, `no_visits_on` and `avoid_tag`), any growth. A new UNKNOWN, unless `--allow-new-unknowns` (a requirement that was met must stay met). An edit that improves nothing, unless `--user-requested`.
-- **Rejected unless `--dropped ID` names it:** a requirement removed or loosened, a rule loosened, a larger `range_km`, a new `night_ok`, or a booked room or a booked or pending item that moved or disappeared. An item whose `date`, `time` or `place` changed has moved. Copy the ID from the rejection, such as `c1`, `range_km` or `stay:<place>`. To change a limit, edit it under the same id. A `manual` requirement counts as changed when its wording changes.
+- **Rejected unless `--dropped ID` names it:** a requirement removed or loosened, a rule loosened (also through `drivers`), a larger `range_km`, a larger or missing `charge_to_pct`, a new `night_ok`, or a booked room or a booked or pending item that moved or disappeared. An item whose `date`, `time` or `place` changed has moved. Copy the ID from the rejection, such as `c1`, `range_km` or `stay:<place>`. To change a limit, edit it under the same id. A `manual` requirement counts as changed when its wording changes.
 - **Accepted, but listed under "got worse":** new or bigger warnings, a longer longest day, less margin before sunset, fewer brand nights, 5 minutes or more of extra driving, a drive relabelled as another mode, a later `be_by`, a booking set to `cancelled`, a held room that is no longer in the plan, another hotel name on a booked stay, or a FAIL or UNKNOWN that moved to another day.
 - **An improvement:** fewer findings, a FAIL or warning that shrinks by more than 5, a shorter longest day, more margin before sunset, or more brand nights. With every visit kept, also 5 minutes less driving, or fewer hotels if `min_nights_per_stop` is 2 or more.
-- **Not an improvement:** a failure that can't be checked any more, or a finding lost by turning a visit into another kind of stop or by deleting a fact, booking, extra cost, preferred brand, `be_by`, `closed_on`, `hours_for`, `last_entry`, `fuel_left_km`, `claimed_km`, `claimed_drive_min`, a booking's `cost`, a backup's `plan_file`, a stay's `date`, `book_by`, `check_in_from` or `sleeps`, or a leg's `from`, `to`, `closed` or `off_road_km`.
+- **Not an improvement:** a failure that can't be checked any more, a long-day warning that a new `max_daily_drive_min` replaces, or a finding lost by turning a visit into another kind of stop or by deleting a fact, booking, extra cost, preferred brand, `be_by`, `closed_on`, `hours_for`, `last_entry`, `fuel_left_km`, `claimed_km`, `claimed_drive_min`, a booking's `cost`, a backup's `plan_file`, a stay's `date`, `book_by`, `check_in_from` or `sleeps`, or a leg's `from`, `to`, `closed` or `off_road_km`.
 
 When dates move, use `--user-requested --allow-new-unknowns`: hours checked for the old dates turn UNKNOWN until you look them up again.

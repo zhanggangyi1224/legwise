@@ -23,7 +23,7 @@ Only a new plan needs the full workflow.
 **A trip already under way** (a closed road, a delay, a missed booking). No intake. If something can't wait (a room where everyone is stuck, a desk that closes, fuel), say it before running the scripts.
 
 1. Check the official road and emergency services for the road ahead first. Never route towards a closure or a danger. If you can't see live road status, say so and give the official phone number and website.
-2. Ask only where the car is, what time it is there, how many km are left in the tank, and how far and how long they have driven today. Don't wait for the answers: assume, say what you assumed, and ask at the end.
+2. Ask only where the car is, what time it is there, how many km are left in the tank or battery, and how far and how long they have driven today. Don't wait for the answers: assume, say what you assumed, and ask at the end.
 3. Keep past days in the file, and start today where it really started: starting at the car hides the hours already driven. Without a plan file, write one from this morning on, with an assumed `max_daily_drive_min` such as 360. In `plan-format.md`, the example, "A closed road" and "A trip under way" are enough. Run `verify_trip.py` and `render_report.py` with `--today` set to the date where the car is: this computer's can be a day off.
 4. Offer the real choices (wait, detour, stop short), each with its arrival time and cost. A new room for tonight FAILs, and the edit check rejects it, until it is booked: compare the options without `--baseline`, and check again once it is confirmed.
 5. Give a bed for tonight first: two real places, with phone number and latest check-in from their own pages. Then the bookings affected, whom to call first and by when.
@@ -41,7 +41,7 @@ Scripts are in `scripts/` next to this file. Run them from the trip folder by th
 
 Import an itinerary as written, with its stated distances and driving times as `claimed_km` and `claimed_drive_min`, so that its errors surface. A stated flight time goes in `time` on a `bookings` row, not in `be_by`.
 
-- **You may assume what a day can't be timed without:** `depart` (09:00, or what the plan implies, such as lunch at midday), `dwell_min`, the car's range (500 km for an ordinary petrol car), `refuel` towns, and a `max_daily_drive_min` such as 360, because without one a ten-hour day passes. Record each as an unverified fact, and tell the traveller.
+- **You may assume what a day can't be timed without:** `depart` (09:00, or what the plan implies, such as lunch at midday), `dwell_min`, the car's range (500 km for an ordinary petrol car; for an electric one see `research.md`), `refuel` towns, and a `max_daily_drive_min` such as 360, because without one a ten-hour day passes. Record each as an unverified fact, and tell the traveller.
 - **Leave blank what a source would have to confirm:** hours, check-in times, an airport deadline. A typical value switches off the check that would have reported the gap.
 
 For a new plan, follow `references/intake.md` with the AskUserQuestion tool, skipping what they already said or provided.
@@ -57,7 +57,7 @@ Never plan from memory on anything you can look up. Work in this order, so that 
    - `via`, the roads it took. If they aren't the intended ones, add a waypoint. Look up each pass and minor road for these dates: winter closure, roadworks, gravel.
    - `FERRY`: the drive includes a crossing. Check its sailings and booking, or route around it.
    - `OFF ROAD`: the map point is far from any road. Use the car park, visitor centre or trailhead.
-2. **What could break the plan:** fuel on remote stretches, closures, the hours and booking rules of headline sights on the exact dates, events, rental and border rules, flight times, and a backup route where a road could close.
+2. **What could break the plan:** fuel or chargers on remote stretches, closures, the hours and booking rules of headline sights on the exact dates, events, rental, border and toll rules, flight times, and a backup route where a road could close.
 3. **Where to sleep and in what order to stop:** `choose_nights.py` for the overnight towns, also without a hotel brand, and `order_stops.py` for days with three or more sights.
 4. **The checker** (step 3) and repairs (step 4), until the route holds.
 5. **Then the rest:** a real place from a source for every night, bookings with a `book_by` date, a lunch stop for long days, the checklist and packing list. Read `references/prep-and-bookings.md`.
@@ -76,7 +76,7 @@ Exit code 0 is PASS, 1 FAIL, 2 UNVERIFIED, 3 an invalid file and 4 a rejected ed
 
 For each FAIL, work out why it fails and pick the smallest real-world change: leave earlier, cut or move a stop, change the overnight town. If a day is less than 25% over a driving-time limit, first look for a published time for the deciding drive, as `research.md` says.
 
-Save the change as a new file. After adding, cutting, moving or replacing a stop, delete the legs around it that have no `from` and `to` (they would keep their old numbers) and run `route_legs.py`. Then test the file against the previous one:
+Save the change as a new file. After adding, cutting, moving or replacing a stop, delete the legs around it that have no `from` and `to` (they would keep their old numbers), run `route_legs.py` and check any new road. Then test the file against the previous one:
 
 ```bash
 python3 scripts/verify_trip.py trip_v2.json --baseline trip.json
@@ -100,12 +100,9 @@ The written plan always comes from `render_report.py`, never by hand, so its tim
 python3 scripts/render_report.py trip.json --out trip_v3_<Label>.pdf   # or .html, .md
 ```
 
-First write its words (titles, notes, tips, checklist) in the plan, in the traveller's language: "Report text" in `plan-format.md` lists the fields and options. Then act on every warning it prints:
+First read `references/report-format.md`, and write the document's words (titles, notes, tips, checklist) in the plan, in the traveller's language. Then act on every warning it prints. If the plan FAILS, repair it, or say plainly that the trip doesn't fit and what the choices are. If it is too long, cut notes or a section, not facts or official links.
 
-- The plan FAILS: repair it, or say plainly that the trip doesn't fit and what the choices are.
-- Text left in English, or characters the font lacks: translate or fix them.
-- Too long: shorten the notes or drop a section, not facts or official links.
-- Personal data: take it out, unless it is a public number.
+A copy for anyone outside the trip gets `--hide-refs`, which leaves out the booking references.
 
 In chat, give the verdict in plain words. For a new plan, add at most one line per day (where they sleep and the main stop) and the assumptions it depends on. Then the problems found with the fix or the choice to make, what to book next (by `book_by` date, with official links), the unknowns that matter and how to settle them, and the file's path. Leave the times to the file, unless they ask or there is none. The reader is a traveller: say what is wrong and what to do, without finding counts, check names or words like "UNKNOWN" and "baseline". Where the traveller's figures differ from the router's, show both, and look at the `via` roads before calling theirs wrong.
 
@@ -122,7 +119,7 @@ When it matters, say what the checker can't know: live closures, fires and flood
 - **Change only what was asked.** "Remove the boat trip" means remove that stop and re-time the day. A must-avoid rule removes only what breaks it: keep the part of a sight that fits. For gaps and alternatives, ask, with 2–4 concrete options, your recommendation first, each with its effect on time and distance.
 - **Bookings are fixed points.** Record each confirmation as `prep-and-bookings.md` describes, and point out anything not final or that clashes. Don't question a booking again unless it can no longer be reached. If a date such as 03/04 can be read two ways, ask, and keep the doubt in the plan as an unverified fact until they answer.
 - **Respect scope and dismissals.** Don't raise again what the traveller answered, waved away or left out.
-- **Language is the traveller's choice.** Reply in the language they write in. Say which language the document will be in, and change it only when they ask. Keep place names recognisable for navigation. The plan is in km: convert miles when importing, and in chat use the unit the traveller uses or the road signs show (miles in the US and UK).
+- **Language is the traveller's choice.** Reply in the language they write in. Say which language the document will be in, and change it only when they ask. Keep place names recognisable for navigation. The plan is in km: convert miles when importing. The document (`report.units`) and the chat use what the road signs show (miles in the US and UK), or the traveller's own unit.
 
 ## If a tool is missing
 

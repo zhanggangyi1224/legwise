@@ -7,7 +7,7 @@ Each question here once came up after a plan was already built and forced a new 
 ## How to ask
 
 - One card is one AskUserQuestion call: 1–4 questions with 2–4 options each. "Other" is added automatically, so never add your own. Headers can be at most 12 characters. Without that tool, ask the same questions as one short numbered list.
-- **At most 5 cards** for a long trip, card 0 included. **At most 2 for a trip of 1–3 days:** card 1, then one with Vehicle, Drivers, Daily km and Avoid. Whatever doesn't fit becomes a stated assumption.
+- **At most 5 cards** for a trip of 4 days or more, card 0 included. **At most 2 for a trip of 1–3 days:** card 1, then one with Vehicle, Drivers, Daily km and Avoid. Whatever doesn't fit becomes a stated assumption.
 - Before each card, cross out what the traveller already said or provided, such as a pasted itinerary, a booking or a ticket, and fill the free places from the next card. Skip a card with nothing left.
 - Write the questions and options in the language the traveller writes in. When that isn't the destination's language, add the place name as local maps show it in brackets.
 - Build the options from what you know about this trip: real cities on the route, the local currency, sensible distances for the country. Put the one you'd recommend first and mark it "(Recommended)" in the traveller's language. Use `multiSelect: true` only where answers combine, such as interests or things to avoid.
@@ -47,12 +47,13 @@ Ask them to paste or attach anything booked. Those are fixed points: plan around
 |---|---|---|
 | Vehicle | What will you drive? | Rental car · Own car · Campervan or motorhome · Electric car |
 | Drivers | How many people will drive? | Only one · Two sharing · More |
-| Licence | Which licence does each driver hold, and in which country do you live? | Licence of the country you'll drive in · Foreign licence in English · Foreign, not in English (needs a permit or translation) · Provisional or learner |
+| Licence | Which of these fit your drivers, and in which country do you live? (multiSelect) | Licence in the language of the country you'll drive in · Licence in another language (may need a permit or translation) · A driver under 25, or 70 or over · A driver licensed for under 2 years, or provisional |
 | Flights | Do you all fly in and out together? | Same flights both ways · Same in, different out · Different both ways · No flights |
 
-- The country decides park fees and passes with resident prices. For a trip at home in their own car, take a full local licence as given.
+- The country decides park fees and passes with resident prices, and which side of the road they are used to. For a trip at home in their own car, take a full local licence as given.
+- The last two licence options are for a rental: firms set limits on both. Never ask for a date of birth. For every rental, record the facts in `research.md`, "Flights, ferries and rental cars", also when you didn't ask this question.
 - Work out `vehicle.range_km` from the vehicle. For a campervan or an electric car, read those lines in `research.md`.
-- With one driver, say so in every long-day warning, and suggest a break every 2 hours.
+- Record the number of drivers in `preferences.drivers`. With 1, the checker warns about a long day from 7 hours instead of 8. Suggest a break every 2 hours.
 - If someone leaves separately, the plan needs more than the car's timeline: see "Travellers who leave separately" in `plan-format.md`.
 
 ## Card 3: hotels and distance
@@ -61,7 +62,7 @@ Ask them to paste or attach anything booked. Those are fixed points: plan around
 |---|---|---|
 | Hotel brand | Which hotel brands or loyalty programs should I favour? (multiSelect) | Accor (ALL: Novotel, Mercure, ibis, Pullman…) · Marriott Bonvoy · IHG / Hilton / Hyatt · No preference, motels are fine |
 | Room | What room do you need? | Two beds (twin or 2 queens) · One bed · Two rooms or family room |
-| Budget | Hotel budget per night, in the local currency? | Three tiers sized to the country · No limit |
+| Budget | Hotel budget per night, in the local currency, all taxes and fees included? | Three tiers sized to the country · No limit |
 | Daily km | The most you want to drive in a day? | Values sized to the route, such as ≤300 · ≤400 · ~500 · 500–600 km |
 
 For a campervan, ask about campsites and holiday parks instead of brand and room.
@@ -97,6 +98,7 @@ What these answers become in the plan:
 ## Defaults to read back instead of asking
 
 - **The car's range:** 500 km for an ordinary petrol car, unless they know better.
+- **Units:** what the road signs show, so miles in the US and UK: use them in the questions and set `"units": "mi"` in `report`. The plan itself stays in km.
 - **Hotels:** a new one most nights. Someone who wants bases of 2–3 nights gets `preferences.min_nights_per_stop: 2`, so that `choose_nights.py` prefers fewer hotels. Suggest it for a relaxed pace.
 - **Fixed-time tours:** booked ahead, and shown to them before they book.
 - **Scope:** the driving part. Flights and transfers count only as fixed points.
